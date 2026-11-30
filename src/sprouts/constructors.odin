@@ -1,12 +1,13 @@
 package sprouts
 import "../seeds/"
+import"core:fmt"
 make_text_box :: proc(
 	app: ^App,
 	x_pos: f32,
 	y_pos: f32,
 	length: f32,
 	height: f32,
-	layer:Layer={1},
+	layer: Layer = {1},
 	fg: seeds.color = {},
 	bg: seeds.color = {},
 ) -> WidgetId {
@@ -28,20 +29,36 @@ make_text_box :: proc(
 	nbg := Bg_Color {
 		color = make([dynamic]seeds.color, 1, app.allocator),
 	}
+	nbg.color[0]=bg
+	fmt.eprintln(bg)
 	text := Text {
 		text = make([dynamic]rune, app.allocator),
 	}
-	app_add(app, id, sscale, pscale, text, Position{},layer, Area{}, nfg, nbg)
+	app_add(app, id, sscale, pscale, text, Position{}, layer, Area{}, nfg, nbg)
 	return id
 }
 register_text_box :: proc(app: ^App) {
 	sig := make_signature(Position, Text, Size_Scale, Postion_scale, Area, Fg_Color, Bg_Color)
 
 	deduped(&sig)
-	app_register(app, Text, text_destroy)
-	app_register(app, Bg_Color, bg_destroy)
-	app_register(app, Fg_Color, fg_destroy)
+
+	app_ensure_registered(app, Text, text_destroy)
+	app_ensure_registered(app, Bg_Color, bg_destroy)
+	app_ensure_registered(app, Fg_Color, fg_destroy)
 	app_register_resize(app, textbox_resize)
 	app_register_draw(app, sig, draw_text_box)
 
 }
+
+// The cursor is a singleton: there is exactly one terminal cursor, so it
+// lives as a Cursor component on app.singleton rather than its own entity.
+register_cursor :: proc(app: ^App) {
+	app_ensure_registered(app, Cursor)
+}
+make_cursor :: proc(app: ^App) -> WidgetId {
+	if !archetype_has(app.locations[app.singleton].arch, Cursor) {
+		singleton_add(app, Cursor{})
+	}
+	return app.singleton
+}
+

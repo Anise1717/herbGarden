@@ -4,6 +4,7 @@ package sprouts
 import "../seeds"
 import "base:intrinsics"
 import "base:runtime"
+import "core:fmt"
 import "core:mem"
 import "core:slice"
 import "core:sys/linux"
@@ -15,7 +16,7 @@ Location :: struct {
 	arch: ^Archetype,
 	row:  int,
 }
-Draw_Proc::proc(app:^App,arch:^Archetype,row:int)
+Draw_Proc :: proc(app: ^App, arch: ^Archetype, row: int)
 Drawer :: struct {
 	query: Signature,
 	draw:  Draw_Proc,
@@ -47,15 +48,13 @@ Screen_Buffer :: struct {
 
 App :: struct {
 	infos:       map[typeid]^Component_Info,
+	singleton:WidgetId,
 	archetypes:  [dynamic]^Archetype,
 	buckets:     map[uintptr][dynamic]^Archetype,
 	locations:   [dynamic]Location,
 	free_list:   [dynamic]WidgetId,
 	root:        ^Archetype,
-	drawers:     [dynamic]Drawer,
-	resize_proc: [dynamic]Resize_proc,
-	front:       []Screen_Buffer,
-	back:        []Screen_Buffer,
+	out:         [dynamic]byte,
 	allocator:   runtime.Allocator,
 }
 app_init :: proc(app: ^App, allocator := context.allocator) {
@@ -64,11 +63,12 @@ app_init :: proc(app: ^App, allocator := context.allocator) {
 	app.archetypes = make([dynamic]^Archetype, allocator)
 	app.buckets = make(map[uintptr][dynamic]^Archetype, allocator)
 	app.locations = make([dynamic]Location, allocator)
-	app.drawers = make([dynamic]Drawer, allocator)
-	app.resize_proc = make([dynamic]Resize_proc, allocator)
+	app.out=make([dynamic]byte,allocator)
 	app.root = app_get_archetype(app, nil)
 	init_sigwinch()
 	seeds.enable_raw()
+	app.singleton = app_spawn(app)
+	register_singletons(app)
 
 }
 app_register :: proc {
@@ -111,15 +111,15 @@ app_get_archetype :: proc(app: ^App, sig: []typeid) -> ^Archetype {
 	return arch
 
 }
-app_register_draw :: proc(app: ^App,sig:Signature, draw: Draw_Proc) {
-	append(&app.drawers,Drawer{sig,draw})
+app_register_draw :: proc(app: ^App, sig: Signature, draw: Draw_Proc) {
+	append(&singleton_get(app, Registry).drawers, Drawer{sig, draw})
 }
 app_register_resize :: proc(app: ^App, resize: Resize_proc) {
-	append(&app.resize_proc, resize)
+	append(&singleton_get(app, Registry).resizers, resize)
 }
 app_run_draw :: proc(app: ^App) {
 	items := make([dynamic]Draw_item, 0, 64, context.temp_allocator)
-	for &draw in app.drawers {
+	for &draw in singleton_get(app, Registry).drawers {
 		q := make_signature(Layer, allocator = context.temp_allocator)
 		append(&q, ..draw.query[:])
 		deduped(&q)
@@ -130,13 +130,13 @@ app_run_draw :: proc(app: ^App) {
 			}
 		}
 	}
-	slice.stable_sort_by(items[:],proc(a,b:Draw_item)->bool{return a.z<b.z})
-	for it in items{
-		it.draw_proc.draw(app,it.arch,it.row)
+	slice.stable_sort_by(items[:], proc(a, b: Draw_item) -> bool {return a.z < b.z})
+	for it in items {
+		it.draw_proc.draw(app, it.arch, it.row)
 	}
 }
 app_run_resize :: proc(app: ^App) {
-	for r in app.resize_proc {
+	for r in singleton_get(app, Registry).resizers {
 		r(app)
 	}
 }
@@ -154,7 +154,7 @@ app_spawn :: proc(app: ^App) -> WidgetId {
 		append(&app.locations, Location{})
 	}
 	row := archetype_add_widget(app.root, w)
-	app.locations[w] = Location{app.root, int(w)}
+	app.locations[w] = Location{app.root, row}
 	return w
 }
 app_matching_archetypes :: proc(
@@ -216,7 +216,27 @@ app_add :: proc(app: ^App, w: WidgetId, values: ..any) {
 		mem.copy_non_overlapping(slot, v.data, col.info.size)
 	}
 }
-app_ensure_registered :: proc(app: ^App, id: typeid) -> ^Component_Info {
+
+app_ensure_registered :: proc {
+	app_ensure_registered_destroy,
+	app_ensure_registered_no_destroy,
+}
+
+
+app_ensure_registered_destroy :: proc(
+	app: ^App,
+	$T: typeid,
+	$Destroy: proc(_: ^T),
+) -> ^Component_Info {
+
+	if info, ok := app.infos[T]; ok {return info}
+	p := new(Component_Info, app.allocator)
+	p^ = component_info(T, Destroy)
+	app.infos[T] = p
+	return p
+
+}
+app_ensure_registered_no_destroy :: proc(app: ^App, id: typeid) -> ^Component_Info {
 	if info, ok := app.infos[id]; ok {return info}
 	ti := type_info_of(id)
 	p := new(Component_Info, app.allocator)
@@ -227,6 +247,10 @@ app_ensure_registered :: proc(app: ^App, id: typeid) -> ^Component_Info {
 	}
 	app.infos[id] = p
 	return p
+}
+app_is_registered :: proc(app: ^App, id: typeid) -> bool {
+	_, ok := app.infos[id]
+	return ok
 }
 
 app_remove :: proc(app: ^App, w: WidgetId, $T: typeid) {

@@ -1,11 +1,11 @@
 package sprouts
 import "../seeds"
 import "base:intrinsics"
+import "core:time"
 import "core:fmt"
 import "core:os"
 import "core:slice"
 import "core:strings"
-import "core:time"
 
 write_text :: proc(app: ^App, box: WidgetId, row: int, col: int, content: string) -> bool {
 	tb := app_get(app, box, Text)
@@ -38,7 +38,6 @@ win_resize :: proc(app: ^App) {
 	if !flag {
 		return
 	}
-	fmt.eprintln("rebuild")
 
 	for {
 		time.sleep(50 * time.Millisecond)
@@ -50,14 +49,19 @@ win_resize :: proc(app: ^App) {
 		return
 	}
 
-	delete(app.front)
-	delete(app.back)
-	screenspace := seeds.ws.column * seeds.ws.row
-	app.front = make([]Screen_Buffer, screenspace)
+	ws := singleton_get(app, Window_size)
+	ws.columns = int(seeds.ws.column)
+	ws.rows = int(seeds.ws.row)
 
-	app.back = make([]Screen_Buffer, screenspace)
-	slice.fill(app.front, Screen_Buffer{char = -1})
-	slice.fill(app.back, Screen_Buffer{char = ' '})
+	sb := singleton_get(app, Screen_Buffers)
+	delete(sb.front)
+	delete(sb.back)
+	screenspace := ws.columns * ws.rows
+	sb.front = make([]Screen_Buffer, screenspace)
+
+	sb.back = make([]Screen_Buffer, screenspace)
+	slice.fill(sb.front, Screen_Buffer{char = -1})
+	slice.fill(sb.back, Screen_Buffer{char = ' '})
 
 	query := make_signature(Position, Area, Size_Scale, Postion_scale)
 	archs := app_matching_archetypes(app, query[:])
@@ -68,35 +72,41 @@ win_resize :: proc(app: ^App) {
 		pos := archetype_data(arch, Position)
 
 		for i in 0 ..< len(sscale) {
-			text[i].height = int(f32(seeds.ws.row) * sscale[i].height)
-			text[i].length = int(f32(seeds.ws.column) * sscale[i].width)
+			text[i].height = int(f32(ws.rows) * sscale[i].height)
+			text[i].length = int(f32(ws.columns) * sscale[i].width)
 		}
 		for i in 0 ..< len(pscale) {
-			pos[i].y = int(f32(seeds.ws.row) * pscale[i].y)
-			pos[i].x = int(f32(seeds.ws.column) * pscale[i].x)
+			pos[i].y = int(f32(ws.rows) * pscale[i].y)
+			pos[i].x = int(f32(ws.columns) * pscale[i].x)
 		}
 	}
-	fmt.eprintln("layout done, running resizers")
 	app_run_resize(app)
+}
+resize_filled :: proc(arr: ^[dynamic]seeds.color, n: int) {
+	old := len(arr)
+	if old == n do return
+	fill := arr[0] if old > 0 else seeds.color{}
+	resize(arr, n)
+	for i in old ..< n do arr[i] = fill
 }
 get_screen_buff_index :: proc {
 	get_screen_buff_index_2,
 	get_screen_buff_index_3,
 }
-get_screen_buff_index_3 :: proc(x: int, y: int, pos: Position) -> int {
-	return (pos.y + y) * int(seeds.ws.column) + (pos.x + x)
+get_screen_buff_index_3 :: proc(x: int, y: int, pos: Position, ws: ^Window_size) -> int {
+	return (pos.y + y) * ws.columns + (pos.x + x)
 }
-get_screen_buff_index_2 :: proc(x: int, y: int) -> int {
-	return y * int(seeds.ws.column) + x
+get_screen_buff_index_2 :: proc(x: int, y: int, ws: ^Window_size) -> int {
+	return y * ws.columns + x
 }
 textbox_resize :: proc(app: ^App) {
-	fmt.eprintln("textbox_resize called")
 
 
 	query := make_signature(Position, Text, Area, Fg_Color, Bg_Color)
+	deduped(&query)
 	archs := app_matching_archetypes(app, query[:])
-	fmt.eprintln("matched archetypes:", len(archs))
 	for arch in archs {
+		
 		text := archetype_data(arch, Text)
 		area := archetype_data(arch, Area)
 
@@ -106,10 +116,11 @@ textbox_resize :: proc(app: ^App) {
 
 		for i in 0 ..< len(area) {
 			n := area[i].length * area[i].height
+
 			if len(text[i].text) != n {resize(&text[i].text, n)}
-			if len(fg[i].color) != n {resize(&fg[i].color, n)}
-			if len(bg[i].color) != n {resize(&bg[i].color, n)}
-			fmt.eprintln("resizing to", n, "bg was", len(bg[i].color))
+
+			resize_filled(&fg[i].color, n)
+			resize_filled(&bg[i].color, n)
 		}
 
 	}
@@ -121,110 +132,82 @@ draw_text_box :: proc(app: ^App, arch: ^Archetype, row: int) {
 	area := archetype_data(arch, Area)[row]
 	fg := archetype_data(arch, Fg_Color)[row]
 	bg := archetype_data(arch, Bg_Color)[row]
+	ws := singleton_get(app, Window_size)
+	sb := singleton_get(app, Screen_Buffers)
 	for row in 0 ..< area.height {
 		for col in 0 ..< area.length {
-			idx := get_screen_buff_index(col, row, pos)
+			idx := get_screen_buff_index(col, row, pos, ws)
 			inner, _ := get_idx(&area, row, col)
 			fc := fg.color[inner]
 			bc := bg.color[inner]
+
 			ch := text.text[inner]
 			if ch == 0 {ch = ' '}
 
-			app.back[idx].char = ch
-			app.back[idx].bg = bc
-			app.back[idx].fg = fc
+			sb.back[idx].char = ch
+			sb.back[idx].bg = bc
+			sb.back[idx].fg = fc
 		}
 	}
 }
+
 
 
 same_style :: #force_inline proc(a, b: Screen_Buffer) -> bool {
 	return a.fg == b.fg && a.bg == b.bg && a.style == b.style
 }
 draw_buffer_diff :: proc(app: ^App) {
-	assert(len(app.front) == len(app.back))
+	sb := singleton_get(app, Screen_Buffers)
+	ws := singleton_get(app, Window_size)
+	assert(len(sb.front) == len(sb.back))
 
-	strings.builder_reset(&seeds.frame_buffer)
+	buf := &app.out // [dynamic]byte on App; clear(buf) each frame, keeps its capacity
+	curs := singleton_get(app, Cursor)
+	clear(buf)
+	append_string(buf,seeds.SYNC_BEGIN)
 
-	strings.write_string(&seeds.frame_buffer, seeds.SYNC_BEGIN)
+	width := ws.columns
+	count := len(sb.back)
 
-	width := int(seeds.ws.column)
-	count := len(app.back)
-
-	changed := false
-
-	i := 0
-
-	for i < count {
-		current := app.back[i]
-		previous := app.front[i]
-
-		if current == previous {
-			i += 1
-			continue
-		}
-
-		x := i % width
-		y := i / width
-
-		// Find the end of this run.
-		end := i + 1
-
-		for end < count {
-			if end / width != y {
-				break
-			}
-
-			if app.back[end] == app.front[end] {
-				break
-			}
-
-			if !same_style(current, app.back[end]) {
-				break
-			}
-
-			end += 1
-		}
-
-		// Move cursor once for this run.
-		fmt.sbprintf(&seeds.frame_buffer, "\x1b[%d;%dH", y + 1, x + 1)
-
-		// Set foreground/background.
-		fmt.sbprintf(
-			&seeds.frame_buffer,
-			"\x1b[38;2;%d;%d;%dm",
-			current.fg.r,
-			current.fg.g,
-			current.fg.b,
-		)
-
-		fmt.sbprintf(
-			&seeds.frame_buffer,
-			"\x1b[48;2;%d;%d;%dm",
-			current.bg.r,
-			current.bg.g,
-			current.bg.b,
-		)
-
-		// Write consecutive characters.
-		for j in i ..< end {
-			fmt.sbprintf(&seeds.frame_buffer, "%c", app.back[j].char)
-		}
-
+	have_fg, have_bg := false, false
+	last_fg, last_bg: seeds.color
+	next_pos := -1 // index where the terminal cursor already sits
+	changed := curs^ != sb.cursor_sent
+	t1:=time.tick_now()
+	for i in 0 ..< count {
+		cell := sb.back[i]
+		if cell == sb.front[i] { continue }
 		changed = true
-		i = end
+
+		if i != next_pos || i % width == 0 {
+			seeds.append_cursor_move(buf, i % width, i / width)
+		}
+		if !have_fg || cell.fg != last_fg {
+			seeds.append_color(buf, false, cell.fg)
+			last_fg, have_fg = cell.fg, true
+		}
+		if !have_bg || cell.bg != last_bg {
+			seeds.append_color(buf, true, cell.bg)
+			last_bg, have_bg = cell.bg, true
+		}
+		seeds.append_rune(buf, cell.char)
+		next_pos = i + 1
 	}
-
-	if !changed {
-		strings.builder_reset(&seeds.frame_buffer)
-		return
+	if curs.visible {
+		append_string(buf, seeds.CURSOR_SHOW)
+		seeds.append_cursor_move(buf, curs.x, curs.y)
+	} else {
+		append_string(buf, seeds.CURSOR_HIDE)
 	}
+	sb.cursor_sent = curs^
+	build:=time.tick_since(t1)
 
-	fmt.eprintln("write")
+	if !changed { return }
 
-	strings.write_string(&seeds.frame_buffer, seeds.SYNC_END)
-
-	os.write_string(os.stdout, strings.to_string(seeds.frame_buffer))
-
-	copy(app.front, app.back)
+	append_string(buf,seeds.SYNC_END)
+	t2:=time._tick_now()
+	os.write(os.stdout, buf[:])
+	write:=time.tick_since(t2)
+	fmt.eprintln("build: ",build,"write: ",write,"bytes: ",len(buf))
+	copy(sb.front, sb.back)
 }

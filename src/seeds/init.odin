@@ -22,8 +22,8 @@ enable_raw :: proc() -> bool {
 	raw.c_lflag &~= {.ECHO, .ICANON, .IEXTEN, .ISIG}
 	raw.c_iflag &~= {.IXON, .ICRNL, .BRKINT, .INPCK, .ISTRIP}
 	raw.c_oflag &~= {.OPOST}
-	raw.c_cc[.VMIN] = 0
-	raw.c_cc[.VTIME] =1
+	raw.c_cc[.VMIN] = 1
+	raw.c_cc[.VTIME] =0
 	if posix.tcsetattr(0, .TCSAFLUSH, &raw) != posix.result.OK do return false
 	return true
 }
@@ -37,12 +37,15 @@ enter_alt_screen :: proc() {
 leave_alt_screen :: proc() {
 	fmt.print("\e[?1049l")
 }
+CURSOR_HIDE :: "\e[?25l"
+CURSOR_SHOW :: "\e[?25h"
+
 hide_cursor :: proc() {
-	fmt.print("\e[?25l")
+	fmt.print(CURSOR_HIDE)
 }
 
 show_cursor :: proc() {
-	fmt.print("\e[?25h")
+	fmt.print(CURSOR_SHOW)
 }
 size:: proc() -> (bool,winsize) {
 	if linux.ioctl(0, linux.TIOCGWINSZ,uintptr(&ws)) != 0 do return false,{}

@@ -4,7 +4,7 @@ import "core:fmt"
 import "core:os"
 import "core:strings"
 import "core:sys/posix"
-
+import "core:unicode/utf8"
 /// Starts a synchronized update.
 SYNC_BEGIN :: "\x1b[?2026h"
 
@@ -47,7 +47,66 @@ get_cell_index :: #force_inline proc(window: ^cell, x: u16, y: u16) -> int {
 	}
 	return int(window.width * y + x)
 }
+append_cursor_move :: proc(buf: ^[dynamic]byte, x, y: int) {
+	append(buf, 0x1b, '[')
+	append_int(buf, y + 1)
+	append(buf, ';')
+	append_int(buf, x + 1)
+	append(buf, 'H')
+}
+append_int :: proc(buf: ^[dynamic]byte, v: int) {
+	tmp: [20]byte
+	i := len(tmp)
+	n := v
+	if n == 0 {
+		append(buf, '0')
+		return
+	}
+	for n > 0 {
+		i -= 1
+		tmp[i] = byte('0' + n % 10)
+		n /= 10
+	}
+	append(buf, ..tmp[i:])
+}
+append_color :: #force_inline proc(buf: ^[dynamic]byte, is_bg: bool, c: color) {
+	tmp: [20]byte
+	n := 0
+	tmp[n] = 0x1b; n += 1
+	tmp[n] = '['; n += 1
+	tmp[n] = is_bg ? '4' : '3'; n += 1
+	tmp[n] = '8'; n += 1
+	tmp[n] = ';'; n += 1
+	tmp[n] = '2'; n += 1
+	tmp[n] = ';'; n += 1
+	n += put_u8(tmp[n:], c.r); tmp[n] = ';'; n += 1
+	n += put_u8(tmp[n:], c.g); tmp[n] = ';'; n += 1
+	n += put_u8(tmp[n:], c.b); tmp[n] = 'm'; n += 1
+	append(buf, ..tmp[:n])
+}
 
+put_u8 :: #force_inline proc(dst: []byte, v: u8) -> int {
+	if v >= 100 {
+		dst[0] = '0' + v / 100
+		dst[1] = '0' + (v / 10) % 10
+		dst[2] = '0' + v % 10
+		return 3
+	} else if v >= 10 {
+		dst[0] = '0' + v / 10
+		dst[1] = '0' + v % 10
+		return 2
+	}
+	dst[0] = '0' + v
+	return 1
+}
+append_rune :: #force_inline proc(buf: ^[dynamic]byte, r: rune) {
+	if r < 0x80 {
+		append(buf, byte(r))
+		return
+	}
+	enc, n := utf8.encode_rune(r)
+	append(buf, ..enc[:n])
+}
 /// Adds a cursor move to frame_buffer. Cells are 0 indexed, 1 is added for ANSI.
 move_cursor :: #force_inline proc(window: ^cell, x: u16, y: u16) {
 	fmt.sbprintf(&frame_buffer, "\e[%d;%dH", window.origin_y + y + 1, window.origin_x + x + 1)

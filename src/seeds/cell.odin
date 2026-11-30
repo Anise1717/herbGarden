@@ -7,8 +7,8 @@ import "core:sys/posix"
 
 FG_QUERY: string : "\e]10;?\a"
 BG_QUERY: string : "\e]11;?\a"
-DEFAULT_FG::color{255,255,255}
-DEFAULT_BG::color{0,0,0}
+DEFAULT_FG :: color{255, 255, 255}
+DEFAULT_BG :: color{0, 0, 0}
 //yes I know Odin has a soa tag, im stubborn
 color :: struct {
 	r, g, b: u8,
@@ -21,7 +21,7 @@ cell :: struct {
 	origin_y:        u16,
 	z:               i16,
 	packed_verticle: bool,
-	has_border:bool,
+	has_border:      bool,
 	x:               [dynamic]u16,
 	y:               [dynamic]u16,
 	character:       [dynamic]rune,
@@ -73,11 +73,13 @@ parse_color :: proc(reply: string) -> (c: color, ok: bool) {
 	return color{channels[0], channels[1], channels[2]}, true
 }
 get_term_color :: proc(req: string) -> color {
+
 	reply := query(req)
-	if col,ok:=parse_color(reply);ok{
+
+	fmt.eprintf("reply=%q\n", reply)
+	if col, ok := parse_color(reply); ok {
 		return col
-	}
-	else if  req == FG_QUERY{
+	} else if req == FG_QUERY {
 		return DEFAULT_FG
 	}
 	return DEFAULT_BG
@@ -103,9 +105,9 @@ create_cells :: proc(
 	result.origin_y = org_y
 	result.z = layer
 	result.alloc = allocator
-	result.width=width
-	result.height=height
-	result.has_border=false
+	result.width = width
+	result.height = height
+	result.has_border = false
 	space_needed := int(width) * int(height)
 
 	result.x = make([dynamic]u16, 0, 0, allocator)

@@ -16,7 +16,7 @@ contains_type::#force_inline proc(sig:[]typeid,type:typeid)->bool{
 	return slice.contains(sig[:],type)
 }
 make_signature::proc(types:..typeid,allocator:=context.allocator)->Signature{
-	sig:=make(Signature,len(types),allocator)
+	sig:=make(Signature,0,len(types),allocator)
 	append(&sig,..types)
 	deduped(&sig)
 	return sig

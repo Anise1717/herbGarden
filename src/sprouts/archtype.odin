@@ -71,13 +71,22 @@ archetype_has_all :: proc(arch: ^Archetype, ids: ..typeid) -> bool {
 	}
 	return true
 }
+type_less :: proc(a, b: typeid) -> bool {
+	return transmute(uintptr)a < transmute(uintptr)b
+}
 archetype_matches :: proc(arch: ^Archetype, query: []typeid) -> bool {
-	j := 0
-	for id in query {
-		if j == len(query) {break}
-		if id == query[j] {j += 1}
+	sig := arch.signature[:]
+	i := 0
+	for q in query {
+		for i < len(sig) && type_less(sig[i], q) {
+			i += 1
+		}
+		if i == len(sig) || sig[i] != q {
+			return false
+		}
+		i += 1
 	}
-	return j == len(query)
+	return true
 }
 @(private)
 find_column :: proc(arch: ^Archetype, id: typeid) -> ^Column {
