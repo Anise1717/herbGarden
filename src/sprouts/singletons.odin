@@ -1,4 +1,6 @@
 package sprouts
+import"../seeds/"
+MAX_INPUT_BUFFER::#config(MAX_INPUT_BUFFER,32)
 
 // Singletons are components that live on app.singleton, the one entity every
 // App spawns in app_init. They hold engine-wide state (screen buffers, window
@@ -26,7 +28,18 @@ Cursor :: struct {
 	y:       int,
 	visible: bool,
 }
-
+Input_Buffer::struct{
+	input:[dynamic;MAX_INPUT_BUFFER]seeds.Key
+}
+editor_buffer::struct{
+	edit_location:WidgetId,
+	pre_cursor:[dynamic]rune,
+	post_cursor:[dynamic]rune,
+}
+editor_buffer_destroy :: proc(ed: ^editor_buffer) {
+	delete(ed.pre_cursor)
+	delete(ed.post_cursor)
+}
 // Draw and resize callbacks, registered by features like text boxes. Lives
 // on app.singleton rather than as plain App fields, same as the other
 // engine-wide state above.
@@ -45,13 +58,21 @@ register_singletons :: proc(app: ^App) {
 	app_ensure_registered(app, Window_size)
 	app_ensure_registered(app, Cursor)
 	app_ensure_registered(app, Registry, registry_destroy)
+	app_ensure_registered(app,Input_Buffer)
+	app_ensure_registered(app, editor_buffer, editor_buffer_destroy)
 	app_add(
 		app,
 		app.singleton,
 		Screen_Buffers{},
 		Window_size{},
 		Cursor{visible = true},
+		Input_Buffer{},
 		Registry{drawers = make([dynamic]Drawer, app.allocator), resizers = make([dynamic]Resize_proc, app.allocator)},
+		editor_buffer {
+			edit_location = INVALID_WIDGET,
+			pre_cursor    = make([dynamic]rune, app.allocator),
+			post_cursor   = make([dynamic]rune, app.allocator),
+		},
 	)
 }
 
@@ -68,3 +89,4 @@ singleton_get :: proc(app: ^App, $T: typeid) -> ^T {
 singleton_add :: proc(app: ^App, values: ..any) {
 	app_add(app, app.singleton, ..values)
 }
+

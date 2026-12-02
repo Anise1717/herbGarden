@@ -4,6 +4,13 @@ import"../seeds/"
 Text::struct{
 	text:[dynamic]rune,
 }
+focus::struct{
+	is_focused:bool	
+}
+writable::struct{
+	
+}
+
 Area::struct{
 	length:int,
 	height:int,
@@ -23,6 +30,9 @@ fg_destroy::proc(fg:^Fg_Color){
 }
 bg_destroy::proc(bg:^Bg_Color){
 	delete(bg.color)
+}
+clickable::struct{
+	is_clicked:bool
 }
 Layer::struct{
 	z:int

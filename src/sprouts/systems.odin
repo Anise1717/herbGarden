@@ -1,11 +1,11 @@
 package sprouts
 import "../seeds"
 import "base:intrinsics"
-import "core:time"
 import "core:fmt"
 import "core:os"
 import "core:slice"
-import "core:strings"
+import "core:sys/posix"
+import "core:time"
 
 write_text :: proc(app: ^App, box: WidgetId, row: int, col: int, content: string) -> bool {
 	tb := app_get(app, box, Text)
@@ -82,6 +82,38 @@ win_resize :: proc(app: ^App) {
 	}
 	app_run_resize(app)
 }
+capture_input :: proc(app: ^App) {
+
+	fds := [1]posix.pollfd{{fd = 0, events = {.IN}}}
+	for {
+		n := posix.poll(&fds[0], 1, 1)
+		if n <= 0 || .IN not_in fds[0].revents {
+			return
+		}
+		key := seeds.keypress(os.stdin)
+		buf := singleton_get(app, Input_Buffer)
+		append(&buf.input, key)
+
+	}
+}
+button_system :: proc(app: ^App, x: int, y: int) {
+	sig := make_signature(Position, Area, clickable)
+	deduped(&sig)
+	arch := app_matching_archetypes(app, sig[:])
+	for arc in arch {
+		a := archetype_data(arc, Area)
+		p := archetype_data(arc, Position)
+		c := archetype_data(arc, clickable)
+
+		for i in 0 ..< len(p) {
+			c[i].is_clicked =collision_detector(a[i],p[i],x,y)
+		}
+	}
+}
+collision_detector :: proc(area: Area, pos: Position, x: int, y: int) -> bool {
+	return x >= pos.x && x < pos.x + area.length && y >= pos.y && y < pos.y + area.height
+
+}
 resize_filled :: proc(arr: ^[dynamic]seeds.color, n: int) {
 	old := len(arr)
 	if old == n do return
@@ -89,6 +121,72 @@ resize_filled :: proc(arr: ^[dynamic]seeds.color, n: int) {
 	resize(arr, n)
 	for i in old ..< n do arr[i] = fill
 }
+is_focused :: proc(app: ^App, x: int, y: int) {
+	query:=make_signature(Area,Position,focus)
+	deduped(&query)
+	archs:=app_matching_archetypes(app,query[:])
+	for arch in archs{
+		a:=archetype_data(arch,Area)
+		p:=archetype_data(arch,Position)
+		f:=archetype_data(arch,focus)
+		for i in 0..< len(a){
+			if collision_detector(a[i],p[i],x,y) {
+				f[i].is_focused=true
+			}else{
+				f[i].is_focused=false
+			}
+		}
+	}
+
+}
+// Writes the editor's gap buffer (pre_cursor/post_cursor) through to the
+// widget's Text component, so rendering always reflects live edits.
+editor_sync_to_text :: proc(app: ^App, w: WidgetId) {
+	ed := singleton_get(app, editor_buffer)
+	text := app_get(app, w, Text)
+	if text == nil {return}
+	n := len(ed.pre_cursor) + len(ed.post_cursor)
+	resize(&text.text, n)
+	copy(text.text[:len(ed.pre_cursor)], ed.pre_cursor[:])
+	copy(text.text[len(ed.pre_cursor):], ed.post_cursor[:])
+}
+
+// Flushes the editor's gap buffer into whatever widget it's currently bound
+// to, then clears it.
+editor_flush :: proc(app: ^App) {
+	ed := singleton_get(app, editor_buffer)
+	if ed.edit_location == INVALID_WIDGET {return}
+	editor_sync_to_text(app, ed.edit_location)
+	clear(&ed.pre_cursor)
+	clear(&ed.post_cursor)
+}
+
+// Binds the editor's gap buffer to widget w, flushing whatever it was
+// previously bound to first. Caret starts at the end of w's existing text.
+editor_focus :: proc(app: ^App, w: WidgetId) {
+	ed := singleton_get(app, editor_buffer)
+	if ed.edit_location == w {return}
+	editor_flush(app)
+	ed.edit_location = w
+	if w == INVALID_WIDGET {return}
+	text := app_get(app, w, Text)
+	if text == nil {return}
+	append(&ed.pre_cursor, ..text.text[:])
+}
+
+// Moves the terminal cursor to the caret's screen position inside widget w,
+// wrapping by the widget's Area width like a terminal grid.
+editor_place_cursor :: proc(app: ^App, w: WidgetId) {
+	ed := singleton_get(app, editor_buffer)
+	pos := app_get(app, w, Position)
+	area := app_get(app, w, Area)
+	if pos == nil || area == nil || area.length == 0 {return}
+	cur := singleton_get(app, Cursor)
+	caret := len(ed.pre_cursor)
+	cur.x = pos.x + caret % area.length
+	cur.y = pos.y + caret / area.length
+}
+
 get_screen_buff_index :: proc {
 	get_screen_buff_index_2,
 	get_screen_buff_index_3,
@@ -106,7 +204,7 @@ textbox_resize :: proc(app: ^App) {
 	deduped(&query)
 	archs := app_matching_archetypes(app, query[:])
 	for arch in archs {
-		
+
 		text := archetype_data(arch, Text)
 		area := archetype_data(arch, Area)
 
@@ -152,7 +250,6 @@ draw_text_box :: proc(app: ^App, arch: ^Archetype, row: int) {
 }
 
 
-
 same_style :: #force_inline proc(a, b: Screen_Buffer) -> bool {
 	return a.fg == b.fg && a.bg == b.bg && a.style == b.style
 }
@@ -164,7 +261,7 @@ draw_buffer_diff :: proc(app: ^App) {
 	buf := &app.out // [dynamic]byte on App; clear(buf) each frame, keeps its capacity
 	curs := singleton_get(app, Cursor)
 	clear(buf)
-	append_string(buf,seeds.SYNC_BEGIN)
+	append_string(buf, seeds.SYNC_BEGIN)
 
 	width := ws.columns
 	count := len(sb.back)
@@ -173,10 +270,10 @@ draw_buffer_diff :: proc(app: ^App) {
 	last_fg, last_bg: seeds.color
 	next_pos := -1 // index where the terminal cursor already sits
 	changed := curs^ != sb.cursor_sent
-	t1:=time.tick_now()
+	t1 := time.tick_now()
 	for i in 0 ..< count {
 		cell := sb.back[i]
-		if cell == sb.front[i] { continue }
+		if cell == sb.front[i] {continue}
 		changed = true
 
 		if i != next_pos || i % width == 0 {
@@ -200,14 +297,14 @@ draw_buffer_diff :: proc(app: ^App) {
 		append_string(buf, seeds.CURSOR_HIDE)
 	}
 	sb.cursor_sent = curs^
-	build:=time.tick_since(t1)
+	build := time.tick_since(t1)
 
-	if !changed { return }
+	if !changed {return}
 
-	append_string(buf,seeds.SYNC_END)
-	t2:=time._tick_now()
+	append_string(buf, seeds.SYNC_END)
+	t2 := time._tick_now()
 	os.write(os.stdout, buf[:])
-	write:=time.tick_since(t2)
-	fmt.eprintln("build: ",build,"write: ",write,"bytes: ",len(buf))
+	write := time.tick_since(t2)
+	fmt.eprintln("build: ", build, "write: ", write, "bytes: ", len(buf))
 	copy(sb.front, sb.back)
 }

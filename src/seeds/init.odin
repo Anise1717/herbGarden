@@ -1,10 +1,10 @@
 package seeds
 import "core:fmt"
+import "core:mem"
 import "core:os"
 import "core:sys/linux"
 import "core:sys/posix"
 import "core:terminal/ansi"
-import "core:mem"
 
 winsize :: struct {
 	row:    u16,
@@ -23,7 +23,7 @@ enable_raw :: proc() -> bool {
 	raw.c_iflag &~= {.IXON, .ICRNL, .BRKINT, .INPCK, .ISTRIP}
 	raw.c_oflag &~= {.OPOST}
 	raw.c_cc[.VMIN] = 1
-	raw.c_cc[.VTIME] =0
+	raw.c_cc[.VTIME] = 0
 	if posix.tcsetattr(0, .TCSAFLUSH, &raw) != posix.result.OK do return false
 	return true
 }
@@ -47,8 +47,7 @@ hide_cursor :: proc() {
 show_cursor :: proc() {
 	fmt.print(CURSOR_SHOW)
 }
-size:: proc() -> (bool,winsize) {
-	if linux.ioctl(0, linux.TIOCGWINSZ,uintptr(&ws)) != 0 do return false,{}
+size :: proc() -> (bool, winsize) {
+	if linux.ioctl(0, linux.TIOCGWINSZ, uintptr(&ws)) != 0 do return false, {}
 	return true, ws
 }
-

@@ -3,6 +3,10 @@ import "core:fmt"
 import "core:os"
 
 Key_Code :: enum {
+	Char, // printable character; see Key_Event.char
+	Enter,
+	Tab,
+	Backspace,
 	Up,
 	Down,
 	Left,
@@ -38,8 +42,9 @@ Modifier :: enum {
 no_input::struct{}
 Modifiers :: bit_set[Modifier]
 
-Special_Key :: struct {
+Key_Event :: struct {
 	code: Key_Code,
+	char: rune, // valid when code == .Char
 	mods: Modifiers,
 }
 
@@ -61,8 +66,7 @@ Mouse_Event :: struct {
 }
 
 Key :: union {
-	rune,
-	Special_Key,
+	Key_Event,
 	Mouse_Event,
 	no_input,
 	os.Error,
@@ -94,12 +98,21 @@ keypress :: proc(fd: ^os.File) -> Key {
 	}
 
 	if b != 0x1b {
-		return rune(b)
+		switch b {
+		case '\r', '\n':
+			return Key_Event{code = .Enter}
+		case '\t':
+			return Key_Event{code = .Tab}
+		case 0x7f, 0x08:
+			return Key_Event{code = .Backspace}
+		case:
+			return Key_Event{code = .Char, char = rune(b)}
+		}
 	}
 
 	next, ok2 := read_byte(fd)
 	if !ok2 {
-		return Special_Key{code = .Escape}
+		return Key_Event{code = .Escape}
 	}
 
 	switch next {
@@ -108,7 +121,7 @@ keypress :: proc(fd: ^os.File) -> Key {
 	case 'O':
 		return parse_ss3(fd)
 	case:
-		return Special_Key{code = .Escape}
+		return Key_Event{code = .Escape}
 
 	}
 }
@@ -117,31 +130,31 @@ keypress :: proc(fd: ^os.File) -> Key {
 parse_ss3 :: proc(fd: ^os.File) -> Key {
 	final, ok := read_byte(fd)
 	if !ok {
-		return Special_Key{code = .Escape}
+		return Key_Event{code = .Escape}
 	}
 	switch final {
 	case 'A':
-		return Special_Key{code = .Up}
+		return Key_Event{code = .Up}
 	case 'B':
-		return Special_Key{code = .Down}
+		return Key_Event{code = .Down}
 	case 'C':
-		return Special_Key{code = .Right}
+		return Key_Event{code = .Right}
 	case 'D':
-		return Special_Key{code = .Left}
+		return Key_Event{code = .Left}
 	case 'H':
-		return Special_Key{code = .Home}
+		return Key_Event{code = .Home}
 	case 'F':
-		return Special_Key{code = .End}
+		return Key_Event{code = .End}
 	case 'P':
-		return Special_Key{code = .F1}
+		return Key_Event{code = .F1}
 	case 'Q':
-		return Special_Key{code = .F2}
+		return Key_Event{code = .F2}
 	case 'R':
-		return Special_Key{code = .F3}
+		return Key_Event{code = .F3}
 	case 'S':
-		return Special_Key{code = .F4}
+		return Key_Event{code = .F4}
 	case:
-		return Special_Key{code = .Unknown}
+		return Key_Event{code = .Unknown}
 	}
 }
 
@@ -153,7 +166,7 @@ parse_csi :: proc(fd: ^os.File) -> Key {
 	for {
 		b, ok := read_byte(fd)
 		if !ok {
-			return Special_Key{code = .Escape}
+			return Key_Event{code = .Escape}
 		}
 		if b >= 0x40 && b <= 0x7e {
 			return classify_csi(params[:count], b)
@@ -206,7 +219,7 @@ mods_from_code :: proc(mod: int) -> (m: Modifiers) {
 
 @(private)
 with_mod :: proc(code: Key_Code, mod: int) -> Key {
-	return Special_Key{code = code, mods = mods_from_code(mod)}
+	return Key_Event{code = code, mods = mods_from_code(mod)}
 }
 
 // SGR mouse: ESC [ < Cb ; Cx ; Cy (M = press/motion, m = release)
@@ -250,19 +263,19 @@ classify_csi :: proc(params: []byte, final: byte) -> Key {
 	if len(params) == 0 {
 		switch final {
 		case 'A':
-			return Special_Key{code = .Up}
+			return Key_Event{code = .Up}
 		case 'B':
-			return Special_Key{code = .Down}
+			return Key_Event{code = .Down}
 		case 'C':
-			return Special_Key{code = .Right}
+			return Key_Event{code = .Right}
 		case 'D':
-			return Special_Key{code = .Left}
+			return Key_Event{code = .Left}
 		case 'H':
-			return Special_Key{code = .Home}
+			return Key_Event{code = .Home}
 		case 'F':
-			return Special_Key{code = .End}
+			return Key_Event{code = .End}
 		case 'Z':
-			return Special_Key{code = .Shift_Tab}
+			return Key_Event{code = .Shift_Tab}
 		}
 	}
 
@@ -333,5 +346,5 @@ classify_csi :: proc(params: []byte, final: byte) -> Key {
 		return with_mod(code, mod)
 	}
 
-	return Special_Key{code = .Unknown}
+	return Key_Event{code = .Unknown}
 }

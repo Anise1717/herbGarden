@@ -57,6 +57,7 @@ App :: struct {
 	out:         [dynamic]byte,
 	allocator:   runtime.Allocator,
 }
+
 app_init :: proc(app: ^App, allocator := context.allocator) {
 	app.allocator = allocator
 	app.infos = make(map[typeid]^Component_Info, allocator)
