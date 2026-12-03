@@ -38,7 +38,7 @@ main :: proc() {
 	tb1 := sprouts.make_text_box(&app, 0, 0, 1, 1)
 	sprouts.app_add(&app,tb1,gradient{false})
 
-	sprouts.app_add(&app,tb1,sprouts.clickable{true})
+	// sprouts.app_add(&app,tb1,sprouts.clickable{true})
 	sprouts.app_add(&app,tb1,sprouts.writable{},sprouts.focus{})
 	fmt.eprintln(tb1)
 	sprouts.register_cursor(&app)
@@ -50,7 +50,7 @@ main :: proc() {
 	sprouts.write_text(&app, tb1, 2, 2, "foo")
 
 
-	grad(&app, tb1, 0)
+//	grad(&app, tb1, 0)
 	sprouts.draw_buffer_diff(&app)
 
 	buf: [128]byte
@@ -65,13 +65,15 @@ main :: proc() {
 		sprouts.win_resize(&app)
 
 		test(&app)
-		grad(&app, tb1, frame)
+//		grad(&app, tb1, frame)
+		sprouts.editor_system(&app)
 		frame += 1
 		sprouts.app_run_draw(&app)
 		sprouts.draw_buffer_diff(&app)
 
 		sprouts.capture_input(&app)
-		if handle_input(&app) {
+		edited, quit := sprouts.editor_input(&app)
+		if quit || (!edited && handle_input(&app)) {
 			seeds.disable_raw()
 			return
 		}
@@ -85,6 +87,7 @@ handle_input :: proc(app: ^sprouts.App) -> bool {
 	buf := &sprouts.singleton_get(app, sprouts.Input_Buffer).input
 	cur := sprouts.singleton_get(app, sprouts.Cursor)
 	ws := sprouts.singleton_get(app, sprouts.Window_size)
+	ed:= sprouts.singleton_get(app,sprouts.editor_buffer)
 	fmt.eprintln("inputs",len(buf))
 	if len(buf) == 0 {
 		return false
@@ -95,7 +98,8 @@ handle_input :: proc(app: ^sprouts.App) -> bool {
 		case seeds.Key_Event:
 			#partial switch v.code {
 			case .Escape:
-				return true
+				ed.edit_location=app.singleton
+				
 			case .Up:
 				cur.y -= 1
 				if cur.y < 0 {
@@ -123,18 +127,24 @@ handle_input :: proc(app: ^sprouts.App) -> bool {
 				if v.char =='q'{
 					return true
 				}
+			case .Enter:
+				sprouts.focus_system(app, cur.x, cur.y)
 			}
 			case seeds.Mouse_Event:
 				if !v.pressed || v.motion {continue}
 				#partial switch v.button
 				{
 				case .Left:
-					if cur.x!=v.x-1||cur.y!=v.y-1{
+					already_there := cur.x == v.x - 1 && cur.y == v.y - 1
+					if !already_there {
 						cur.x = v.x - 1
 						cur.y = v.y - 1
 
 					}
 					sprouts.button_system(app, cur.x, cur.y)
+					if already_there {
+						sprouts.focus_system(app, cur.x, cur.y)
+					}
 				}
 
 

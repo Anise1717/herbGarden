@@ -32,6 +32,9 @@ Input_Buffer::struct{
 	input:[dynamic;MAX_INPUT_BUFFER]seeds.Key
 }
 editor_buffer::struct{
+	// WidgetId of the widget currently holding the caret. Reads as
+	// app.singleton (the singleton entity, never a real widget) when
+	// nothing is focused.
 	edit_location:WidgetId,
 	pre_cursor:[dynamic]rune,
 	post_cursor:[dynamic]rune,
@@ -39,6 +42,15 @@ editor_buffer::struct{
 editor_buffer_destroy :: proc(ed: ^editor_buffer) {
 	delete(ed.pre_cursor)
 	delete(ed.post_cursor)
+}
+// Caret motions the editor understands, mirroring the arrow/home/end keys.
+Caret_Direction :: enum {
+	Left,
+	Right,
+	Up,
+	Down,
+	Home,
+	End,
 }
 // Draw and resize callbacks, registered by features like text boxes. Lives
 // on app.singleton rather than as plain App fields, same as the other
@@ -69,7 +81,7 @@ register_singletons :: proc(app: ^App) {
 		Input_Buffer{},
 		Registry{drawers = make([dynamic]Drawer, app.allocator), resizers = make([dynamic]Resize_proc, app.allocator)},
 		editor_buffer {
-			edit_location = INVALID_WIDGET,
+			edit_location = app.singleton,
 			pre_cursor    = make([dynamic]rune, app.allocator),
 			post_cursor   = make([dynamic]rune, app.allocator),
 		},
