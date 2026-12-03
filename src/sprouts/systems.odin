@@ -376,8 +376,10 @@ editor_system :: proc(app: ^App) {
 
 	editor_focus(app, target)
 
+	// The terminal cursor doubles as the normal-mode navigation cursor
+	// (handle_input's arrow keys / click targeting), so it has to stay
+	// visible even when nothing is focused for editing.
 	ed := singleton_get(app, editor_buffer)
-	cursor_set_visible(app, ed.edit_location != app.singleton)
 	if ed.edit_location == app.singleton {return}
 
 	editor_sync_to_text(app, ed.edit_location)
