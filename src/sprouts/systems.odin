@@ -25,17 +25,115 @@ write_text :: proc(app: ^App, box: WidgetId, row: int, col: int, content: string
 
 
 get_idx :: #force_inline proc(box: ^Area, row: int, col: int) -> (int, bool) {
-	if row > box.height || col > box.length {
+	if row >= box.height || col >= box.length {
 		return -1, false
 	}
 	return row * box.length + col, true
 }
+hierarchy :: proc(app: ^App) -> ^Hierarchy {
+	return singleton_get(app, Hierarchy)
+}
+hierarchy_link :: proc(app: ^App, parent: WidgetId, child: WidgetId) {
+	h := hierarchy(app)
+	list := h.children[parent]
+	if list == nil {list = make([dynamic]WidgetId, 0, 4, app.allocator)}
+	append(&list, child)
+	h.children[parent] = list
+}
+hierarchy_unlink :: proc(app: ^App, parent: WidgetId, child: WidgetId) {
+	h := hierarchy(app)
+	list, ok := h.children[parent]
+	if !ok {return}
+	if i, found := slice.linear_search(list[:], child); found {
+
+		ordered_remove(&list, i)
+
+	}
+	if len(list) == 0 {
+		delete(list)
+		delete_key(&h.children, parent)
+	} else {
+		h.children[parent] = list
+	}
+}
+cascade_layout :: proc(app: ^App) {
+	st := singleton_get(app, layout_state)
+	resize(&st.areas, len(app.locations))
+	resize(&st.poss, len(app.locations))
+	root_query := make_signature(Position, Area, allocator = context.temp_allocator)
+	deduped(&root_query)
+	for arch in app_matching_archetypes(app, root_query[:]) {
+		pos := archetype_data(arch, Position)
+		area := archetype_data(arch, Area)
+		for i in 0 ..< len(pos) {
+			w := arch.widgets[i]
+			st.areas[w] = area[i]
+			st.poss[w] = pos[i]
+		}
+	}
+
+	query := make_signature(
+		Parent,
+		depth,
+		Size_Scale,
+		Postion_scale,
+		Position,
+		Area,
+		allocator = context.temp_allocator,
+	)
+	deduped(&query)
+	archs := app_matching_archetypes(app, query[:])
+	max_depth := 0
+	for arch in archs {
+		for d in archetype_data(arch, depth) {
+			max_depth = max(max_depth, d.level)
+		}
+	}
+	for level in 1 ..= max_depth {
+		for arch in archs {
+			parent := archetype_data(arch, Parent)
+			depth := archetype_data(arch, depth)
+			ascale := archetype_data(arch, Size_Scale)
+			pscale := archetype_data(arch, Postion_scale)
+			pos := archetype_data(arch, Position)
+			area := archetype_data(arch, Area)
+			for i in 0 ..< len(parent) {
+				if depth[i].level != level {continue}
+				a := st.areas[parent[i].parent]
+
+				p := st.poss[parent[i].parent]
+				pos[i].x = p.x + int(f32(a.length) * pscale[i].x)
+
+				pos[i].y = p.y + int(f32(a.height) * pscale[i].y)
+				area[i].length = int(f32(a.length) * ascale[i].width)
+
+				area[i].height = int(f32(a.height) * ascale[i].height)
+				st.areas[arch.widgets[i]] = Area{area[i].length, area[i].height}
+
+				st.poss[arch.widgets[i]] = Position{pos[i].x, pos[i].y}
+			}
+		}
+	}
+}
+Hierarchy_set_depth :: proc(app: ^App, w: WidgetId, level: int) {
+	if d := app_get(app, w, depth); d != nil {
+		d.level = level
+	} else {
+		app_add(app, w, depth{level})
+	}
+	children := hierarchy(app).children[w]
+	for child in children {
+		Hierarchy_set_depth(app, child, level + 1)
+	}
+}
 
 win_resize :: proc(app: ^App) {
 
-	flag := intrinsics.atomic_exchange(&g_window_resized, false)
 
-	if !flag {
+	flag := intrinsics.atomic_exchange(&g_window_resized, false)
+	st := singleton_get(app, layout_state)
+
+	if !flag && !st.invalid {
 		return
 	}
 
@@ -80,7 +178,9 @@ win_resize :: proc(app: ^App) {
 			pos[i].x = int(f32(ws.columns) * pscale[i].x)
 		}
 	}
+	cascade_layout(app)
 	app_run_resize(app)
+	singleton_get(app, layout_state).invalid = false
 }
 capture_input :: proc(app: ^App) {
 
@@ -96,17 +196,22 @@ capture_input :: proc(app: ^App) {
 
 	}
 }
-button_system :: proc(app: ^App, x: int, y: int) {
-	sig := make_signature(Position, Area, clickable)
+button_system :: proc(app: ^App, x: int, y: int){
+	sig := make_signature(Position, Area, clickable, Layer)
+
+
 	deduped(&sig)
 	arch := app_matching_archetypes(app, sig[:])
 	for arc in arch {
 		a := archetype_data(arc, Area)
 		p := archetype_data(arc, Position)
-		c := archetype_data(arc, clickable)
+		f:=archetype_data(arc,focus)
+		c:=archetype_data(arc,clickable)
 
 		for i in 0 ..< len(p) {
-			c[i].is_clicked =collision_detector(a[i],p[i],x,y)
+			if collision_detector(a[i], p[i], x, y)&& f[i].is_focused {
+				c[i].is_clicked=true
+			}
 		}
 	}
 }
@@ -121,22 +226,34 @@ resize_filled :: proc(arr: ^[dynamic]seeds.color, n: int) {
 	resize(arr, n)
 	for i in old ..< n do arr[i] = fill
 }
-focus_system :: proc(app: ^App, x: int, y: int) {
-	query:=make_signature(Area,Position,focus)
+focus_system :: proc(app: ^App, x: int, y: int)->WidgetId{
+	query := make_signature(Area, Position, focus)
 	deduped(&query)
-	archs:=app_matching_archetypes(app,query[:])
-	for arch in archs{
-		a:=archetype_data(arch,Area)
-		p:=archetype_data(arch,Position)
-		f:=archetype_data(arch,focus)
-		for i in 0..< len(a){
-			if collision_detector(a[i],p[i],x,y) {
-				f[i].is_focused=true
-			}else{
-				f[i].is_focused=false
+	max_z := 0
+	max_id: uint = 0
+
+	archs := app_matching_archetypes(app, query[:])
+	for arch in archs {
+		a := archetype_data(arch, Area)
+		p := archetype_data(arch, Position)
+		f := archetype_data(arch, focus)
+
+		z := archetype_data(arch, Layer)
+		for i in 0 ..< len(a) {
+			if collision_detector(a[i], p[i], x, y) {
+				if z[i].z > max_z {
+					max_z = z[i].z
+					max_id = archetype_widget_at(arch, i)
+				}
 			}
+			f[i].is_focused = false
+
 		}
 	}
+	if max_id != 0 {
+		app_get(app, max_id, focus).is_focused = true
+	}
+	return max_id
 
 }
 // Writes the editor's gap buffer (pre_cursor/post_cursor) through to the
@@ -162,11 +279,14 @@ editor_flush :: proc(app: ^App) {
 }
 
 // Binds the editor's gap buffer to widget w, flushing whatever it was
-// previously bound to first. Caret starts at the beginning of w's existing
-// text: a textbox's Text is always padded out to area.length*area.height by
-// textbox_resize, so there's no well-defined "end of typed content" short of
-// scanning for trailing blanks — starting at 0 keeps the caret inside the
-// grid instead of one cell past its last row.
+// previously bound to first. Caret starts at the terminal cursor's current
+// cell within w, if it falls inside w's grid (e.g. the click or Enter that
+// focused w left the cursor sitting right where the caret should begin) —
+// otherwise it starts at the beginning of w's existing text: a textbox's
+// Text is always padded out to area.length*area.height by textbox_resize,
+// so there's no well-defined "end of typed content" short of scanning for
+// trailing blanks, and 0 keeps the caret inside the grid instead of one
+// cell past its last row.
 // Pass app.singleton (the singleton entity) to indicate "nothing focused" —
 // the editor_buffer's edit_location reads as app.singleton whenever no
 // widget holds the caret.
@@ -179,6 +299,15 @@ editor_focus :: proc(app: ^App, w: WidgetId) {
 	text := app_get(app, w, Text)
 	if text == nil {return}
 	append(&ed.post_cursor, ..text.text[:])
+
+	pos := app_get(app, w, Position)
+	area := app_get(app, w, Area)
+	if pos == nil || area == nil || area.length == 0 {return}
+	cur := singleton_get(app, Cursor)
+	col := cur.x - pos.x
+	row := cur.y - pos.y
+	if col < 0 || col >= area.length || row < 0 || row >= area.height {return}
+	editor_set_caret(app, row * area.length + col)
 }
 
 // Total runes the editor's gap buffer may hold for the bound widget: the
@@ -210,32 +339,43 @@ editor_place_cursor :: proc(app: ^App, w: WidgetId) {
 }
 
 // Inserts a rune at the caret and advances the caret past it. The bound
-// widget's grid is fixed-size, so once the buffer is full this evicts the
-// cell at the very end to make room instead of growing past what
-// draw_text_box ever reads.
+// widget's grid is fixed-size, so once the buffer is full, making room means
+// evicting the cell at the very end. That's only safe when the evicted cell
+// is blank — evicting a real character would silently push it off the edge
+// of the box, so in that case the insert is refused instead.
 editor_insert_char :: proc(app: ^App, ch: rune) {
 	ed := singleton_get(app, editor_buffer)
 	if ed.edit_location == app.singleton {return}
 	cap := editor_capacity(app)
 	if cap > 0 && len(ed.pre_cursor) + len(ed.post_cursor) >= cap {
 		if len(ed.post_cursor) == 0 {return}
+		last := ed.post_cursor[len(ed.post_cursor) - 1]
+		if last != ' ' && last != 0 {return}
 		pop(&ed.post_cursor)
 	}
 	append(&ed.pre_cursor, ch)
 }
 
-// Deletes the rune immediately before the caret, if any (Backspace).
+// Deletes the rune immediately before the caret, if any (Backspace). The
+// bound widget's grid is fixed-size (see editor_insert_char), so removing a
+// rune from the buffer has to be balanced by padding a blank back onto the
+// end of post_cursor — otherwise the gap buffer's total falls below the
+// grid's cell count, editor_sync_to_text shrinks Text below Area's capacity,
+// and the next draw indexes past the end of it.
 editor_backspace :: proc(app: ^App) {
 	ed := singleton_get(app, editor_buffer)
 	if len(ed.pre_cursor) == 0 {return}
 	pop(&ed.pre_cursor)
+	if editor_capacity(app) > 0 {append(&ed.post_cursor, rune(0))}
 }
 
-// Deletes the rune immediately after the caret, if any (Delete).
+// Deletes the rune immediately after the caret, if any (Delete). See
+// editor_backspace for why the buffer is re-padded back to capacity.
 editor_delete_forward :: proc(app: ^App) {
 	ed := singleton_get(app, editor_buffer)
 	if len(ed.post_cursor) == 0 {return}
 	pop_front(&ed.post_cursor)
+	if editor_capacity(app) > 0 {append(&ed.post_cursor, rune(0))}
 }
 
 // Row width of the widget currently bound to the editor. Up/Down/Home/End
@@ -305,9 +445,9 @@ editor_move_caret :: proc(app: ^App, dir: Caret_Direction) {
 // handled is false (leaving the buffer untouched) when no widget is
 // focused, so callers can fall back to their own key handling, e.g.
 // handle_input, for cursor movement, mouse clicks, etc.
-editor_input :: proc(app: ^App) -> (handled: bool, quit: bool) {
+editor_input :: proc(app: ^App) -> (handled: bool) {
 	ed := singleton_get(app, editor_buffer)
-	if ed.edit_location == app.singleton {return false, false}
+	if ed.edit_location == app.singleton {return false}
 	fmt.eprintln("newip")
 
 	buf := &singleton_get(app, Input_Buffer).input
@@ -315,12 +455,8 @@ editor_input :: proc(app: ^App) -> (handled: bool, quit: bool) {
 		event, ok := key.(seeds.Key_Event)
 		if !ok {continue}
 		#partial switch event.code {
-		
+
 		case .Char:
-			if event.char == 3 { // Ctrl+C; raw mode has ISIG off so no SIGINT is raised
-				quit = true
-				continue
-			}
 			editor_insert_char(app, event.char)
 		case .Backspace:
 			editor_backspace(app)
@@ -349,7 +485,7 @@ editor_input :: proc(app: ^App) -> (handled: bool, quit: bool) {
 		}
 	}
 	clear(buf)
-	return true, quit
+	return true
 }
 
 // Finds the focused writable text widget, binds the editor to it (flushing

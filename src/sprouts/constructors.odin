@@ -1,6 +1,6 @@
 package sprouts
 import "../seeds/"
-import"core:fmt"
+import "core:fmt"
 make_text_box :: proc(
 	app: ^App,
 	x_pos: f32,
@@ -29,7 +29,7 @@ make_text_box :: proc(
 	nbg := Bg_Color {
 		color = make([dynamic]seeds.color, 1, app.allocator),
 	}
-	nbg.color[0]=bg
+	nbg.color[0] = bg
 	fmt.eprintln(bg)
 	text := Text {
 		text = make([dynamic]rune, app.allocator),
@@ -61,4 +61,23 @@ make_cursor :: proc(app: ^App) -> WidgetId {
 	}
 	return app.singleton
 }
+make_list :: proc(app: ^App, parent: WidgetId, num_elements: int) -> WidgetId {
+	scale := 1 / f32(num_elements)
 
+	for n in 0 ..< num_elements {
+		tmp_id := app_spawn(app)
+
+		app_add(
+			app,
+			tmp_id,
+			Area{},
+			Position{},
+			Size_Scale{height = scale, width = 1},
+			Postion_scale{x = 0, y = f32(n) * scale},
+		)
+		app_set_parent(app, tmp_id, parent)
+	}
+
+	layout_invalidate(app)
+	return parent
+}

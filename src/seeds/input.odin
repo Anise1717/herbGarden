@@ -1,6 +1,7 @@
 package seeds
 import "core:fmt"
 import "core:os"
+import "core:sys/posix"
 
 Key_Code :: enum {
 	Char, // printable character; see Key_Event.char
@@ -91,6 +92,18 @@ read_byte :: proc(fd: ^os.File) -> (b: byte, ok: bool) {
 	return buf[0], true
 }
 
+// True if stdin already has a byte waiting within timeout_ms. The bytes of
+// an escape sequence (ESC [ A, etc.) arrive together from the terminal, so a
+// short wait is enough to tell a real sequence from a bare Escape keypress
+// without blocking indefinitely on the latter (stdin is VMIN=1/VTIME=0, so a
+// plain read_byte would otherwise hang until the next keypress).
+@(private)
+byte_available :: proc(timeout_ms: i32) -> bool {
+	fds := [1]posix.pollfd{{fd = posix.STDIN_FILENO, events = {.IN}}}
+	n := posix.poll(&fds[0], 1, timeout_ms)
+	return n > 0 && .IN in fds[0].revents
+}
+
 keypress :: proc(fd: ^os.File) -> Key {
 	b, ok := read_byte(fd)
 	if !ok {
@@ -108,6 +121,10 @@ keypress :: proc(fd: ^os.File) -> Key {
 		case:
 			return Key_Event{code = .Char, char = rune(b)}
 		}
+	}
+
+	if !byte_available(25) {
+		return Key_Event{code = .Escape}
 	}
 
 	next, ok2 := read_byte(fd)

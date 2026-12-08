@@ -47,15 +47,64 @@ Screen_Buffer :: struct {
 }
 
 App :: struct {
-	infos:       map[typeid]^Component_Info,
-	singleton:WidgetId,
-	archetypes:  [dynamic]^Archetype,
-	buckets:     map[uintptr][dynamic]^Archetype,
-	locations:   [dynamic]Location,
-	free_list:   [dynamic]WidgetId,
-	root:        ^Archetype,
-	out:         [dynamic]byte,
-	allocator:   runtime.Allocator,
+	infos:      map[typeid]^Component_Info,
+	singleton:  WidgetId,
+	archetypes: [dynamic]^Archetype,
+	buckets:    map[uintptr][dynamic]^Archetype,
+	locations:  [dynamic]Location,
+	free_list:  [dynamic]WidgetId,
+	root:       ^Archetype,
+	out:        [dynamic]byte,
+	allocator:  runtime.Allocator,
+}
+app_set_parent :: proc(app: ^App, w: WidgetId, parent: WidgetId) {
+	assert(w != parent)
+	for cur := parent; cur != INVALID_WIDGET; {
+		assert(cur != w, "cycle")
+		p := app_get(app, cur, Parent)
+		cur = p.parent if p != nil else INVALID_WIDGET
+	}
+	if old := app_get(app, w, Parent); old != nil {
+		hierarchy_unlink(app, old.parent, w)
+	}
+	app_add(app, w, Parent{parent})
+	hierarchy_link(app, parent, w)
+	pd := app_get(app, parent, depth)
+	Hierarchy_set_depth(app, w, pd.level + 1 if pd != nil else 1)
+
+}
+app_clear_parent :: proc(app: ^App, w: WidgetId) {
+	p := app_get(app, w, Parent)
+	if p == nil {return}
+	hierarchy_unlink(app, p.parent, w)
+	app_remove(app, w, Parent)
+	app_remove(app, w, depth)
+	children := hierarchy(app).children[w]
+	for child in children {
+		Hierarchy_set_depth(app, child, 1)
+	}
+	//layour_mark(app,w)
+}
+app_despawn_tree :: proc(app: ^App, root: WidgetId) {
+	if p := app_get(app, root, Parent); p != nil {
+		hierarchy_unlink(app, p.parent, root)
+	}
+	ids := make([dynamic]WidgetId, 0, 16, context.temp_allocator)
+	append(&ids, root)
+	for i in 0 ..< len(ids) {
+		h := hierarchy(app)
+		if kids, ok := h.children[ids[i]]; ok {
+			append(&ids, ..kids[:])
+			delete(kids)
+			delete_key(&h.children, ids[i])
+		}
+
+	}
+	for id in ids {app_despawn(app, id)}
+	layout_invalidate(app)
+}
+app_children :: proc(app: ^App, w: WidgetId) -> []WidgetId {
+	return hierarchy(app).children[w][:]
 }
 
 app_init :: proc(app: ^App, allocator := context.allocator) {
@@ -64,12 +113,14 @@ app_init :: proc(app: ^App, allocator := context.allocator) {
 	app.archetypes = make([dynamic]^Archetype, allocator)
 	app.buckets = make(map[uintptr][dynamic]^Archetype, allocator)
 	app.locations = make([dynamic]Location, allocator)
-	app.out=make([dynamic]byte,allocator)
+	app.out = make([dynamic]byte, allocator)
 	app.root = app_get_archetype(app, nil)
+	
 	init_sigwinch()
 	seeds.enable_raw()
 	app.singleton = app_spawn(app)
 	register_singletons(app)
+
 
 }
 app_register :: proc {
@@ -265,7 +316,7 @@ app_remove :: proc(app: ^App, w: WidgetId, $T: typeid) {
 		for id in src.signature {
 			if id != T {append(&sig, id)}
 		}
-		dst = app_get_archetype(w, sig[:])
+		dst = app_get_archetype(app, sig[:])
 		archetype_set_remove_edge(src, T, dst)
 		archetype_set_add_edge(dst, T, src)
 	}

@@ -1,6 +1,6 @@
 package sprouts
-import"../seeds/"
-MAX_INPUT_BUFFER::#config(MAX_INPUT_BUFFER,32)
+import "../seeds/"
+MAX_INPUT_BUFFER :: #config(MAX_INPUT_BUFFER, 32)
 
 // Singletons are components that live on app.singleton, the one entity every
 // App spawns in app_init. They hold engine-wide state (screen buffers, window
@@ -13,9 +13,20 @@ Screen_Buffers :: struct {
 	back:        []Screen_Buffer,
 	cursor_sent: Cursor, // cursor state last flushed to the terminal
 }
+layout_state :: struct {
+	areas:   [dynamic]Area,
+	poss:    [dynamic]Position,
+	invalid: bool,
+}
 screen_buffers_destroy :: proc(sb: ^Screen_Buffers) {
 	delete(sb.front)
 	delete(sb.back)
+}
+layout_invalidate :: proc(app: ^App) {
+	singleton_get(app, layout_state).invalid = true
+}
+Hierarchy :: struct {
+	children: map[WidgetId][dynamic]WidgetId,
 }
 
 Window_size :: struct {
@@ -28,16 +39,16 @@ Cursor :: struct {
 	y:       int,
 	visible: bool,
 }
-Input_Buffer::struct{
-	input:[dynamic;MAX_INPUT_BUFFER]seeds.Key
+Input_Buffer :: struct {
+	input: [dynamic; MAX_INPUT_BUFFER]seeds.Key,
 }
-editor_buffer::struct{
+editor_buffer :: struct {
 	// WidgetId of the widget currently holding the caret. Reads as
 	// app.singleton (the singleton entity, never a real widget) when
 	// nothing is focused.
-	edit_location:WidgetId,
-	pre_cursor:[dynamic]rune,
-	post_cursor:[dynamic]rune,
+	edit_location: WidgetId,
+	pre_cursor:    [dynamic]rune,
+	post_cursor:   [dynamic]rune,
 }
 editor_buffer_destroy :: proc(ed: ^editor_buffer) {
 	delete(ed.pre_cursor)
@@ -70,7 +81,7 @@ register_singletons :: proc(app: ^App) {
 	app_ensure_registered(app, Window_size)
 	app_ensure_registered(app, Cursor)
 	app_ensure_registered(app, Registry, registry_destroy)
-	app_ensure_registered(app,Input_Buffer)
+	app_ensure_registered(app, Input_Buffer)
 	app_ensure_registered(app, editor_buffer, editor_buffer_destroy)
 	app_add(
 		app,
@@ -79,12 +90,29 @@ register_singletons :: proc(app: ^App) {
 		Window_size{},
 		Cursor{visible = true},
 		Input_Buffer{},
-		Registry{drawers = make([dynamic]Drawer, app.allocator), resizers = make([dynamic]Resize_proc, app.allocator)},
+		Registry {
+			drawers = make([dynamic]Drawer, app.allocator),
+			resizers = make([dynamic]Resize_proc, app.allocator),
+		},
 		editor_buffer {
 			edit_location = app.singleton,
-			pre_cursor    = make([dynamic]rune, app.allocator),
-			post_cursor   = make([dynamic]rune, app.allocator),
+			pre_cursor = make([dynamic]rune, app.allocator),
+			post_cursor = make([dynamic]rune, app.allocator),
 		},
+	)
+	app_add(
+		app,
+		app.singleton,
+		layout_state {
+			areas = make([dynamic]Area, 0, 16, app.allocator),
+			poss = make([dynamic]Position, 0, 16),
+			invalid = true,
+		},
+	)
+	app_add(
+		app,
+		app.singleton,
+		Hierarchy{children = make(map[WidgetId][dynamic]WidgetId, app.allocator)},
 	)
 }
 
@@ -101,4 +129,3 @@ singleton_get :: proc(app: ^App, $T: typeid) -> ^T {
 singleton_add :: proc(app: ^App, values: ..any) {
 	app_add(app, app.singleton, ..values)
 }
-

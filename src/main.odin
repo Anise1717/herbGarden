@@ -7,23 +7,23 @@ import "core:sys/posix"
 import "core:time"
 import "seeds"
 import "sprouts"
-gradient::struct{
-	is_active:bool,
+gradient :: struct {
+	is_active: bool,
 }
-test::proc(app:^sprouts.App){
-	query:=sprouts.make_signature(sprouts.clickable,gradient)
+test :: proc(app: ^sprouts.App) {
+	query := sprouts.make_signature(sprouts.clickable, gradient)
 	sprouts.deduped(&query)
-	arch:=sprouts.app_matching_archetypes(app,query[:])
+	arch := sprouts.app_matching_archetypes(app, query[:])
 
-	for arc in arch{
-		c:=sprouts.archetype_data(arc,sprouts.clickable)
-		g:=sprouts.archetype_data(arc,gradient)
-		for i in 0..<len(g){
-		if c[i].is_clicked{
-			g[i].is_active= !g[i].is_active
-			c[i].is_clicked=false
-		}
-		
+	for arc in arch {
+		c := sprouts.archetype_data(arc, sprouts.clickable)
+		g := sprouts.archetype_data(arc, gradient)
+		for i in 0 ..< len(g) {
+			if c[i].is_clicked {
+				g[i].is_active = !g[i].is_active
+				c[i].is_clicked = false
+			}
+
 		}
 	}
 }
@@ -35,25 +35,52 @@ main :: proc() {
 	seeds.enable_mouse()
 	seeds.enter_alt_screen()
 	sprouts.register_text_box(&app)
-	tb1 := sprouts.make_text_box(&app, 0, 0, 1, 1)
-	sprouts.app_add(&app,tb1,gradient{false})
+	lst:=sprouts.app_spawn(&app)
+	sprouts.app_add(&app,lst,sprouts.Size_Scale{.5,.5},sprouts.Postion_scale{0,.5},sprouts.Area{},sprouts.Position{})
+	sprouts.make_list(&app,lst,4)
+	list_fg := seeds.get_term_color(seeds.FG_QUERY)
+	list_bg := seeds.get_term_color(seeds.BG_QUERY)
+	for widget in sprouts.app_children(&app,lst){
+		sprouts.app_add(&app,widget,sprouts.Text{})
+		sprouts.app_add(
+			&app,
+			widget,
+			sprouts.Bg_Color{make([dynamic]seeds.color, 1, app.allocator)},
+			sprouts.Fg_Color{make([dynamic]seeds.color, 1, app.allocator)},
+			sprouts.Layer{3},
+		)
+		sprouts.app_get(&app, widget, sprouts.Bg_Color).color[0] = list_bg
+		sprouts.app_get(&app, widget, sprouts.Fg_Color).color[0] = list_fg
+		fmt.eprintln(widget)
+	}
+	tb1 := sprouts.make_text_box(&app, 0, 0, .25, .25)
+	tb2 := sprouts.make_text_box(&app, .5, .5, .25, .25,layer=sprouts.Layer{2})
+	sprouts.hierarchy_link(&app,tb1,tb2)
+	sprouts.app_add(&app, tb2, gradient{false},sprouts.Parent{parent=tb1},sprouts.depth{level=1},sprouts.clickable{is_clicked=true},sprouts.focus{false})
 
-	// sprouts.app_add(&app,tb1,sprouts.clickable{true})
-	sprouts.app_add(&app,tb1,sprouts.writable{},sprouts.focus{})
+	sprouts.app_add(&app,tb1,sprouts.clickable{true})
+	sprouts.app_add(&app, tb1, sprouts.writable{}, sprouts.focus{})
 	fmt.eprintln(tb1)
 	sprouts.register_cursor(&app)
 	cur := sprouts.make_cursor(&app)
+	sprouts.make_list(&app, tb1, 3)
 	sprouts.win_resize(&app)
+	for widget in sprouts.app_children(&app, lst) {
+		sprouts.write_text(&app, widget, 0, 0, "foos")
+	}
 	sprouts.app_run_draw(&app)
 
+	for child in sprouts.app_children(&app, tb1) {
 
-	sprouts.write_text(&app, tb1, 2, 2, "foo")
+	}
 
 
-//	grad(&app, tb1, 0)
+	sprouts.write_text(&app, tb1, 1, 1, "foo")
+
+
+	grad(&app, tb2, 0)
 	sprouts.draw_buffer_diff(&app)
 
-	buf: [128]byte
 	frame := 0
 	fds := [1]posix.pollfd{{fd = 0, events = {.IN}}}
 
@@ -65,15 +92,17 @@ main :: proc() {
 		sprouts.win_resize(&app)
 
 		test(&app)
-//		grad(&app, tb1, frame)
+		grad(&app, tb2, frame)
 		sprouts.editor_system(&app)
 		frame += 1
 		sprouts.app_run_draw(&app)
 		sprouts.draw_buffer_diff(&app)
 
 		sprouts.capture_input(&app)
-		edited, quit := sprouts.editor_input(&app)
-		if quit || (!edited && handle_input(&app)) {
+		if sprouts.editor_input(&app) {
+
+		}
+		if handle_input(&app) {
 			seeds.disable_raw()
 			return
 		}
@@ -87,8 +116,8 @@ handle_input :: proc(app: ^sprouts.App) -> bool {
 	buf := &sprouts.singleton_get(app, sprouts.Input_Buffer).input
 	cur := sprouts.singleton_get(app, sprouts.Cursor)
 	ws := sprouts.singleton_get(app, sprouts.Window_size)
-	ed:= sprouts.singleton_get(app,sprouts.editor_buffer)
-	fmt.eprintln("inputs",len(buf))
+	ed := sprouts.singleton_get(app, sprouts.editor_buffer)
+	fmt.eprintln("inputs", len(buf))
 	if len(buf) == 0 {
 		return false
 	}
@@ -98,8 +127,8 @@ handle_input :: proc(app: ^sprouts.App) -> bool {
 		case seeds.Key_Event:
 			#partial switch v.code {
 			case .Escape:
-				ed.edit_location=app.singleton
-				
+				ed.edit_location = app.singleton
+
 			case .Up:
 				cur.y -= 1
 				if cur.y < 0 {
@@ -124,28 +153,27 @@ handle_input :: proc(app: ^sprouts.App) -> bool {
 
 
 			case .Char:
-				if v.char =='q'{
+				if v.char == 'q' {
 					return true
 				}
 			case .Enter:
 				sprouts.focus_system(app, cur.x, cur.y)
 			}
-			case seeds.Mouse_Event:
-				if !v.pressed || v.motion {continue}
-				#partial switch v.button
-				{
-				case .Left:
-					already_there := cur.x == v.x - 1 && cur.y == v.y - 1
-					if !already_there {
-						cur.x = v.x - 1
-						cur.y = v.y - 1
+		case seeds.Mouse_Event:
+			if !v.pressed || v.motion {continue}
+			#partial switch v.button {
+			case .Left:
+				already_there := cur.x == v.x - 1 && cur.y == v.y - 1
+				if !already_there {
+					cur.x = v.x - 1
+					cur.y = v.y - 1
 
-					}
-					sprouts.button_system(app, cur.x, cur.y)
-					if already_there {
-						sprouts.focus_system(app, cur.x, cur.y)
-					}
 				}
+				sprouts.button_system(app, cur.x, cur.y)
+				if already_there {
+					sprouts.focus_system(app, cur.x, cur.y)
+				}
+			}
 
 
 		}
@@ -158,8 +186,8 @@ grad :: proc(app: ^sprouts.App, box: sprouts.WidgetId, frame: int) {
 	area := sprouts.app_get(app, box, sprouts.Area)
 	bg := sprouts.app_get(app, box, sprouts.Bg_Color)
 	fg := sprouts.app_get(app, box, sprouts.Fg_Color)
-	click:=sprouts.app_get(app,box,gradient)
-	if !click.is_active{
+	click := sprouts.app_get(app, box, gradient)
+	if !click.is_active {
 		return
 	}
 

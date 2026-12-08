@@ -10,6 +10,13 @@ focus::struct{
 writable::struct{
 	
 }
+Parent::struct{
+	parent:WidgetId
+}
+depth::struct{
+	level:int
+}
+
 
 Area::struct{
 	length:int,
