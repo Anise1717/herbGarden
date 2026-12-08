@@ -4,16 +4,16 @@ import"../seeds/"
 Text::struct{
 	text:[dynamic]rune,
 }
-focus::struct{
+Focus::struct{
 	is_focused:bool	
 }
-writable::struct{
+Writable::struct{
 	
 }
 Parent::struct{
-	parent:WidgetId
+	parent:Widget_Id
 }
-depth::struct{
+Depth::struct{
 	level:int
 }
 
@@ -27,10 +27,10 @@ text_destroy::proc(text:^Text){
 }
 
 Bg_Color::struct{
-	color:[dynamic]seeds.color
+	color:[dynamic]seeds.Color
 }
 Fg_Color::struct{
-	color:[dynamic]seeds.color
+	color:[dynamic]seeds.Color
 }
 fg_destroy::proc(fg:^Fg_Color){
 	delete(fg.color)
@@ -38,7 +38,7 @@ fg_destroy::proc(fg:^Fg_Color){
 bg_destroy::proc(bg:^Bg_Color){
 	delete(bg.color)
 }
-clickable::struct{
+Clickable::struct{
 	is_clicked:bool
 }
 Layer::struct{
@@ -48,7 +48,7 @@ Size_Scale::struct{
 	height:f32,
 	width:f32,
 }
-Postion_scale::struct{
+Postion_Scale::struct{
 	x:f32,
 	y:f32,
 }

@@ -21,9 +21,9 @@ Drawer :: struct {
 	query: Signature,
 	draw:  Draw_Proc,
 }
-Resize_proc :: proc(app: ^App)
+Resize_Proc :: proc(app: ^App)
 
-Draw_item :: struct {
+Draw_Item :: struct {
 	z:         int,
 	arch:      ^Archetype,
 	row:       int,
@@ -41,23 +41,23 @@ init_sigwinch :: proc() {
 }
 Screen_Buffer :: struct {
 	char:  rune,
-	fg:    seeds.color,
-	bg:    seeds.color,
+	fg:    seeds.Color,
+	bg:    seeds.Color,
 	style: seeds.Text_Style,
 }
 
 App :: struct {
 	infos:      map[typeid]^Component_Info,
-	singleton:  WidgetId,
+	singleton:  Widget_Id,
 	archetypes: [dynamic]^Archetype,
 	buckets:    map[uintptr][dynamic]^Archetype,
 	locations:  [dynamic]Location,
-	free_list:  [dynamic]WidgetId,
+	free_list:  [dynamic]Widget_Id,
 	root:       ^Archetype,
 	out:        [dynamic]byte,
 	allocator:  runtime.Allocator,
 }
-app_set_parent :: proc(app: ^App, w: WidgetId, parent: WidgetId) {
+app_set_parent :: proc(app: ^App, w: Widget_Id, parent: Widget_Id) {
 	assert(w != parent)
 	for cur := parent; cur != INVALID_WIDGET; {
 		assert(cur != w, "cycle")
@@ -69,27 +69,27 @@ app_set_parent :: proc(app: ^App, w: WidgetId, parent: WidgetId) {
 	}
 	app_add(app, w, Parent{parent})
 	hierarchy_link(app, parent, w)
-	pd := app_get(app, parent, depth)
-	Hierarchy_set_depth(app, w, pd.level + 1 if pd != nil else 1)
+	pd := app_get(app, parent, Depth)
+	hierarchy_set_depth(app, w, pd.level + 1 if pd != nil else 1)
 
 }
-app_clear_parent :: proc(app: ^App, w: WidgetId) {
+app_clear_parent :: proc(app: ^App, w: Widget_Id) {
 	p := app_get(app, w, Parent)
 	if p == nil {return}
 	hierarchy_unlink(app, p.parent, w)
 	app_remove(app, w, Parent)
-	app_remove(app, w, depth)
+	app_remove(app, w, Depth)
 	children := hierarchy(app).children[w]
 	for child in children {
-		Hierarchy_set_depth(app, child, 1)
+		hierarchy_set_depth(app, child, 1)
 	}
 	//layour_mark(app,w)
 }
-app_despawn_tree :: proc(app: ^App, root: WidgetId) {
+app_despawn_tree :: proc(app: ^App, root: Widget_Id) {
 	if p := app_get(app, root, Parent); p != nil {
 		hierarchy_unlink(app, p.parent, root)
 	}
-	ids := make([dynamic]WidgetId, 0, 16, context.temp_allocator)
+	ids := make([dynamic]Widget_Id, 0, 16, context.temp_allocator)
 	append(&ids, root)
 	for i in 0 ..< len(ids) {
 		h := hierarchy(app)
@@ -103,7 +103,7 @@ app_despawn_tree :: proc(app: ^App, root: WidgetId) {
 	for id in ids {app_despawn(app, id)}
 	layout_invalidate(app)
 }
-app_children :: proc(app: ^App, w: WidgetId) -> []WidgetId {
+app_children :: proc(app: ^App, w: Widget_Id) -> []Widget_Id {
 	return hierarchy(app).children[w][:]
 }
 
@@ -166,11 +166,11 @@ app_get_archetype :: proc(app: ^App, sig: []typeid) -> ^Archetype {
 app_register_draw :: proc(app: ^App, sig: Signature, draw: Draw_Proc) {
 	append(&singleton_get(app, Registry).drawers, Drawer{sig, draw})
 }
-app_register_resize :: proc(app: ^App, resize: Resize_proc) {
+app_register_resize :: proc(app: ^App, resize: Resize_Proc) {
 	append(&singleton_get(app, Registry).resizers, resize)
 }
 app_run_draw :: proc(app: ^App) {
-	items := make([dynamic]Draw_item, 0, 64, context.temp_allocator)
+	items := make([dynamic]Draw_Item, 0, 64, context.temp_allocator)
 	for &draw in singleton_get(app, Registry).drawers {
 		q := make_signature(Layer, allocator = context.temp_allocator)
 		append(&q, ..draw.query[:])
@@ -178,11 +178,11 @@ app_run_draw :: proc(app: ^App) {
 		for arch in app_matching_archetypes(app, q[:]) {
 			layer := archetype_data(arch, Layer)
 			for i in 0 ..< len(layer) {
-				append(&items, Draw_item{layer[i].z, arch, i, &draw})
+				append(&items, Draw_Item{layer[i].z, arch, i, &draw})
 			}
 		}
 	}
-	slice.stable_sort_by(items[:], proc(a, b: Draw_item) -> bool {return a.z < b.z})
+	slice.stable_sort_by(items[:], proc(a, b: Draw_Item) -> bool {return a.z < b.z})
 	for it in items {
 		it.draw_proc.draw(app, it.arch, it.row)
 	}
@@ -192,13 +192,13 @@ app_run_resize :: proc(app: ^App) {
 		r(app)
 	}
 }
-app_get :: proc(app: ^App, w: WidgetId, $T: typeid) -> ^T {
+app_get :: proc(app: ^App, w: Widget_Id, $T: typeid) -> ^T {
 	loc := app.locations[w]
 	if loc.arch == nil {return nil}
 	return archetype_try_get(loc.arch, loc.row, T)
 }
-app_spawn :: proc(app: ^App) -> WidgetId {
-	w: WidgetId
+app_spawn :: proc(app: ^App) -> Widget_Id {
+	w: Widget_Id
 	if len(app.free_list) > 0 {
 		w = pop(&app.free_list)
 	} else {
@@ -223,7 +223,7 @@ app_matching_archetypes :: proc(
 	return result
 }
 
-app_add :: proc(app: ^App, w: WidgetId, values: ..any) {
+app_add :: proc(app: ^App, w: Widget_Id, values: ..any) {
 	src := app.locations[w].arch
 
 	// Collect the types the entity doesn't have yet.
@@ -305,7 +305,7 @@ app_is_registered :: proc(app: ^App, id: typeid) -> bool {
 	return ok
 }
 
-app_remove :: proc(app: ^App, w: WidgetId, $T: typeid) {
+app_remove :: proc(app: ^App, w: Widget_Id, $T: typeid) {
 	loc := &app.locations[w]
 	src := loc.arch
 	if !archetype_has(src, T) {return}
@@ -323,7 +323,7 @@ app_remove :: proc(app: ^App, w: WidgetId, $T: typeid) {
 
 	app_move(app, w, dst)
 }
-app_despawn :: proc(app: ^App, w: WidgetId) {
+app_despawn :: proc(app: ^App, w: Widget_Id) {
 	loc := app.locations[w]
 	swapped := archetype_remove_widget(loc.arch, loc.row)
 	if swapped != INVALID_WIDGET {
@@ -334,7 +334,7 @@ app_despawn :: proc(app: ^App, w: WidgetId) {
 	append(&app.free_list, w)
 }
 @(private)
-app_move :: proc(app: ^App, w: WidgetId, dst: ^Archetype) {
+app_move :: proc(app: ^App, w: Widget_Id, dst: ^Archetype) {
 	loc := &app.locations[w]
 	res := archetype_move_widget(loc.arch, loc.row, dst)
 

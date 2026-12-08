@@ -7,17 +7,17 @@ import "core:sys/posix"
 import "core:time"
 import "seeds"
 import "sprouts"
-gradient :: struct {
+Gradient :: struct {
 	is_active: bool,
 }
 test :: proc(app: ^sprouts.App) {
-	query := sprouts.make_signature(sprouts.clickable, gradient)
+	query := sprouts.make_signature(sprouts.Clickable, Gradient)
 	sprouts.deduped(&query)
 	arch := sprouts.app_matching_archetypes(app, query[:])
 
 	for arc in arch {
-		c := sprouts.archetype_data(arc, sprouts.clickable)
-		g := sprouts.archetype_data(arc, gradient)
+		c := sprouts.archetype_data(arc, sprouts.Clickable)
+		g := sprouts.archetype_data(arc, Gradient)
 		for i in 0 ..< len(g) {
 			if c[i].is_clicked {
 				g[i].is_active = !g[i].is_active
@@ -36,7 +36,7 @@ main :: proc() {
 	seeds.enter_alt_screen()
 	sprouts.register_text_box(&app)
 	lst:=sprouts.app_spawn(&app)
-	sprouts.app_add(&app,lst,sprouts.Size_Scale{.5,.5},sprouts.Postion_scale{0,.5},sprouts.Area{},sprouts.Position{})
+	sprouts.app_add(&app,lst,sprouts.Size_Scale{.5,.5},sprouts.Postion_Scale{0,.5},sprouts.Area{},sprouts.Position{})
 	sprouts.make_list(&app,lst,4)
 	list_fg := seeds.get_term_color(seeds.FG_QUERY)
 	list_bg := seeds.get_term_color(seeds.BG_QUERY)
@@ -45,8 +45,8 @@ main :: proc() {
 		sprouts.app_add(
 			&app,
 			widget,
-			sprouts.Bg_Color{make([dynamic]seeds.color, 1, app.allocator)},
-			sprouts.Fg_Color{make([dynamic]seeds.color, 1, app.allocator)},
+			sprouts.Bg_Color{make([dynamic]seeds.Color, 1, app.allocator)},
+			sprouts.Fg_Color{make([dynamic]seeds.Color, 1, app.allocator)},
 			sprouts.Layer{3},
 		)
 		sprouts.app_get(&app, widget, sprouts.Bg_Color).color[0] = list_bg
@@ -56,10 +56,10 @@ main :: proc() {
 	tb1 := sprouts.make_text_box(&app, 0, 0, .25, .25)
 	tb2 := sprouts.make_text_box(&app, .5, .5, .25, .25,layer=sprouts.Layer{2})
 	sprouts.hierarchy_link(&app,tb1,tb2)
-	sprouts.app_add(&app, tb2, gradient{false},sprouts.Parent{parent=tb1},sprouts.depth{level=1},sprouts.clickable{is_clicked=true},sprouts.focus{false})
+	sprouts.app_add(&app, tb2, Gradient{false},sprouts.Parent{parent=tb1},sprouts.Depth{level=1},sprouts.Clickable{is_clicked=true},sprouts.Focus{false})
 
-	sprouts.app_add(&app,tb1,sprouts.clickable{true})
-	sprouts.app_add(&app, tb1, sprouts.writable{}, sprouts.focus{})
+	sprouts.app_add(&app,tb1,sprouts.Clickable{true})
+	sprouts.app_add(&app, tb1, sprouts.Writable{}, sprouts.Focus{})
 	fmt.eprintln(tb1)
 	sprouts.register_cursor(&app)
 	cur := sprouts.make_cursor(&app)
@@ -115,8 +115,8 @@ main :: proc() {
 handle_input :: proc(app: ^sprouts.App) -> bool {
 	buf := &sprouts.singleton_get(app, sprouts.Input_Buffer).input
 	cur := sprouts.singleton_get(app, sprouts.Cursor)
-	ws := sprouts.singleton_get(app, sprouts.Window_size)
-	ed := sprouts.singleton_get(app, sprouts.editor_buffer)
+	ws := sprouts.singleton_get(app, sprouts.Window_Size)
+	ed := sprouts.singleton_get(app, sprouts.Editor_Buffer)
 	fmt.eprintln("inputs", len(buf))
 	if len(buf) == 0 {
 		return false
@@ -181,12 +181,12 @@ handle_input :: proc(app: ^sprouts.App) -> bool {
 	clear(buf)
 	return false
 }
-grad :: proc(app: ^sprouts.App, box: sprouts.WidgetId, frame: int) {
+grad :: proc(app: ^sprouts.App, box: sprouts.Widget_Id, frame: int) {
 	tb := sprouts.app_get(app, box, sprouts.Text)
 	area := sprouts.app_get(app, box, sprouts.Area)
 	bg := sprouts.app_get(app, box, sprouts.Bg_Color)
 	fg := sprouts.app_get(app, box, sprouts.Fg_Color)
-	click := sprouts.app_get(app, box, gradient)
+	click := sprouts.app_get(app, box, Gradient)
 	if !click.is_active {
 		return
 	}
@@ -204,13 +204,13 @@ grad :: proc(app: ^sprouts.App, box: sprouts.WidgetId, frame: int) {
 
 	for row in 0 ..< area.height {
 		for col in 0 ..< area.length {
-			idx, ok := sprouts.get_idx(area, row, col)
+			idx, ok := sprouts.get_idx(area^, row, col)
 			if !ok {continue}
 
 			x := col * 255 / max(area.length - 1, 1)
 			y := row * 255 / max(area.height - 1, 1)
 
-			// Background: scrolling gradient, as before.
+			// Background: scrolling Gradient, as before.
 			bg.color[idx].r = u8(x + shift_r)
 			bg.color[idx].g = u8(y + shift_g)
 			bg.color[idx].b = u8(x / 2 + y / 2 + shift_b)

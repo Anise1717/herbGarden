@@ -3,12 +3,12 @@ import "base:runtime"
 
 Move_Result :: struct {
 	new_row: int,
-	swapped: WidgetId,
+	swapped: Widget_Id,
 }
 Archetype :: struct {
 	signature:    Signature,
 	columns:      []Column,
-	widgets:      [dynamic]WidgetId,
+	widgets:      [dynamic]Widget_Id,
 	add_edges:    map[typeid]^Archetype,
 	remove_edges: map[typeid]^Archetype,
 	allocator:    runtime.Allocator,
@@ -22,7 +22,7 @@ archetype_init :: proc(
 	arch := Archetype {
 		signature    = new_signature,
 		allocator    = new_allocator,
-		widgets      = make([dynamic]WidgetId, new_allocator),
+		widgets      = make([dynamic]Widget_Id, new_allocator),
 		add_edges    = make(map[typeid]^Archetype, new_allocator),
 		remove_edges = make(map[typeid]^Archetype, new_allocator),
 	}
@@ -59,7 +59,7 @@ archetype_size :: proc(arch: ^Archetype) -> int {
 archetype_is_empty :: proc(arch: ^Archetype) -> bool {
 	return len(arch.widgets) == 0
 }
-archetype_widget_at :: proc(arch: ^Archetype, row: int) -> WidgetId {
+archetype_widget_at :: proc(arch: ^Archetype, row: int) -> Widget_Id {
 	return arch.widgets[row]
 }
 archetype_has :: proc(arch: ^Archetype, id: typeid) -> bool {
@@ -126,7 +126,7 @@ arhctype_set :: proc(arch: ^Archetype, row: int, value: $T) {
 	archetype_get(arch, row, T)^ = value
 }
 
-archetype_add_widget :: proc(arch: ^Archetype, widget: WidgetId) -> int {
+archetype_add_widget :: proc(arch: ^Archetype, widget: Widget_Id) -> int {
 	row := len(arch.widgets)
 	for &col in arch.columns {
 		column_push_empty(&col)
@@ -134,7 +134,7 @@ archetype_add_widget :: proc(arch: ^Archetype, widget: WidgetId) -> int {
 	append(&arch.widgets, widget)
 	return row
 }
-archetype_remove_widget :: proc(arch: ^Archetype, row: int) -> WidgetId {
+archetype_remove_widget :: proc(arch: ^Archetype, row: int) -> Widget_Id {
 	assert(row < len(arch.widgets))
 	for &col in arch.columns {
 		column_swap_remove(&col, int(row))

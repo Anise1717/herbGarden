@@ -40,7 +40,7 @@ Modifier :: enum {
 	Alt,
 	Ctrl,
 }
-no_input::struct{}
+No_Input::struct{}
 Modifiers :: bit_set[Modifier]
 
 Key_Event :: struct {
@@ -69,7 +69,7 @@ Mouse_Event :: struct {
 Key :: union {
 	Key_Event,
 	Mouse_Event,
-	no_input,
+	No_Input,
 	os.Error,
 }
 
@@ -107,7 +107,7 @@ byte_available :: proc(timeout_ms: i32) -> bool {
 keypress :: proc(fd: ^os.File) -> Key {
 	b, ok := read_byte(fd)
 	if !ok {
-		return no_input{}
+		return No_Input{}
 	}
 
 	if b != 0x1b {

@@ -13,7 +13,7 @@ Screen_Buffers :: struct {
 	back:        []Screen_Buffer,
 	cursor_sent: Cursor, // cursor state last flushed to the terminal
 }
-layout_state :: struct {
+Layout_State :: struct {
 	areas:   [dynamic]Area,
 	poss:    [dynamic]Position,
 	invalid: bool,
@@ -23,13 +23,13 @@ screen_buffers_destroy :: proc(sb: ^Screen_Buffers) {
 	delete(sb.back)
 }
 layout_invalidate :: proc(app: ^App) {
-	singleton_get(app, layout_state).invalid = true
+	singleton_get(app, Layout_State).invalid = true
 }
 Hierarchy :: struct {
-	children: map[WidgetId][dynamic]WidgetId,
+	children: map[Widget_Id][dynamic]Widget_Id,
 }
 
-Window_size :: struct {
+Window_Size :: struct {
 	columns: int,
 	rows:    int,
 }
@@ -42,15 +42,15 @@ Cursor :: struct {
 Input_Buffer :: struct {
 	input: [dynamic; MAX_INPUT_BUFFER]seeds.Key,
 }
-editor_buffer :: struct {
-	// WidgetId of the widget currently holding the caret. Reads as
+Editor_Buffer :: struct {
+	// Widget_Id of the widget currently holding the caret. Reads as
 	// app.singleton (the singleton entity, never a real widget) when
 	// nothing is focused.
-	edit_location: WidgetId,
+	edit_location: Widget_Id,
 	pre_cursor:    [dynamic]rune,
 	post_cursor:   [dynamic]rune,
 }
-editor_buffer_destroy :: proc(ed: ^editor_buffer) {
+editor_buffer_destroy :: proc(ed: ^Editor_Buffer) {
 	delete(ed.pre_cursor)
 	delete(ed.post_cursor)
 }
@@ -68,7 +68,7 @@ Caret_Direction :: enum {
 // engine-wide state above.
 Registry :: struct {
 	drawers:  [dynamic]Drawer,
-	resizers: [dynamic]Resize_proc,
+	resizers: [dynamic]Resize_Proc,
 }
 registry_destroy :: proc(r: ^Registry) {
 	delete(r.drawers)
@@ -78,23 +78,23 @@ registry_destroy :: proc(r: ^Registry) {
 // Registers and attaches the core engine singletons. Called once from app_init.
 register_singletons :: proc(app: ^App) {
 	app_ensure_registered(app, Screen_Buffers, screen_buffers_destroy)
-	app_ensure_registered(app, Window_size)
+	app_ensure_registered(app, Window_Size)
 	app_ensure_registered(app, Cursor)
 	app_ensure_registered(app, Registry, registry_destroy)
 	app_ensure_registered(app, Input_Buffer)
-	app_ensure_registered(app, editor_buffer, editor_buffer_destroy)
+	app_ensure_registered(app, Editor_Buffer, editor_buffer_destroy)
 	app_add(
 		app,
 		app.singleton,
 		Screen_Buffers{},
-		Window_size{},
+		Window_Size{},
 		Cursor{visible = true},
 		Input_Buffer{},
 		Registry {
 			drawers = make([dynamic]Drawer, app.allocator),
-			resizers = make([dynamic]Resize_proc, app.allocator),
+			resizers = make([dynamic]Resize_Proc, app.allocator),
 		},
-		editor_buffer {
+		Editor_Buffer {
 			edit_location = app.singleton,
 			pre_cursor = make([dynamic]rune, app.allocator),
 			post_cursor = make([dynamic]rune, app.allocator),
@@ -103,7 +103,7 @@ register_singletons :: proc(app: ^App) {
 	app_add(
 		app,
 		app.singleton,
-		layout_state {
+		Layout_State {
 			areas = make([dynamic]Area, 0, 16, app.allocator),
 			poss = make([dynamic]Position, 0, 16),
 			invalid = true,
@@ -112,7 +112,7 @@ register_singletons :: proc(app: ^App) {
 	app_add(
 		app,
 		app.singleton,
-		Hierarchy{children = make(map[WidgetId][dynamic]WidgetId, app.allocator)},
+		Hierarchy{children = make(map[Widget_Id][dynamic]Widget_Id, app.allocator)},
 	)
 }
 

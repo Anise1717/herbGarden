@@ -1,9 +1,7 @@
-
 package seeds
 import "core:fmt"
 import "core:os"
 import "core:strings"
-import "core:sys/posix"
 import "core:unicode/utf8"
 /// Starts a synchronized update.
 SYNC_BEGIN :: "\x1b[?2026h"
@@ -14,8 +12,8 @@ SYNC_END :: "\x1b[?2026l"
 /// Shared buffer that flush builds each frame in.
 frame_buffer: strings.Builder
 
-/// Selects the foreground or background color of a cell.
-ColorArea :: enum {
+/// Selects the foreground or background Color of a Cell.
+Color_Area :: enum {
 	FG,
 	BG,
 }
@@ -40,8 +38,8 @@ BORDER_LINE :: Border_Glyphs{"┌", "┐", "└", "┘", "─", "│"}
 BORDER_CLEAR :: Border_Glyphs{" ", " ", " ", " ", " ", " "}
 
 
-/// Returns the array index of the cell at (x, y). No bounds checking.
-get_cell_index :: #force_inline proc(window: ^cell, x: u16, y: u16) -> int {
+/// Returns the array index of the Cell at (x, y). No bounds checking.
+get_cell_index :: #force_inline proc(window: Cell, x: u16, y: u16) -> int {
 	if window.packed_verticle {
 		return int(window.height * x + y)
 	}
@@ -69,7 +67,7 @@ append_int :: proc(buf: ^[dynamic]byte, v: int) {
 	}
 	append(buf, ..tmp[i:])
 }
-append_color :: #force_inline proc(buf: ^[dynamic]byte, is_bg: bool, c: color) {
+append_color :: #force_inline proc(buf: ^[dynamic]byte, is_bg: bool, c: Color) {
 	tmp: [20]byte
 	n := 0
 	tmp[n] = 0x1b; n += 1
@@ -108,12 +106,12 @@ append_rune :: #force_inline proc(buf: ^[dynamic]byte, r: rune) {
 	append(buf, ..enc[:n])
 }
 /// Adds a cursor move to frame_buffer. Cells are 0 indexed, 1 is added for ANSI.
-move_cursor :: #force_inline proc(window: ^cell, x: u16, y: u16) {
+move_cursor :: #force_inline proc(window: Cell, x: u16, y: u16) {
 	fmt.sbprintf(&frame_buffer, "\e[%d;%dH", window.origin_y + y + 1, window.origin_x + x + 1)
 }
 
 /// Adds one colored character to frame_buffer.
-hprint :: #force_inline proc(char: rune, fg: color, bg: color) {
+hprint :: #force_inline proc(char: rune, fg: Color, bg: Color) {
 	fmt.sbprintf(
 		&frame_buffer,
 		"\e[38;2;%d;%d;%dm\e[48;2;%d;%d;%dm%c\e[0m",
@@ -124,7 +122,7 @@ hprint :: #force_inline proc(char: rune, fg: color, bg: color) {
 }
 
 /// Draws all dirty cells in one synchronized write. Does nothing if none are dirty.
-flush :: proc(window: ^cell) -> bool {
+flush :: proc(window: ^Cell) -> bool {
 	strings.builder_reset(&frame_buffer)
 	strings.write_string(&frame_buffer, SYNC_BEGIN)
 
@@ -133,7 +131,7 @@ flush :: proc(window: ^cell) -> bool {
 		if x >= window.width || y >= window.height || !window.dirty[index] {
 			continue
 		}
-		move_cursor(window, x, y)
+		move_cursor(window^, x, y)
 		hprint(window.character[index], window.foreground[index], window.background[index])
 		window.dirty[index] = false
 	}
@@ -150,13 +148,13 @@ flush :: proc(window: ^cell) -> bool {
 
 /// Writes text starting at (start_x, start_y). Clips at the right edge.
 /// Returns false if the start is outside the window.
-write :: proc(window: ^cell, start_x: u16, start_y: u16, content: string) -> bool {
+write :: proc(window: ^Cell, start_x: u16, start_y: u16, content: string) -> bool {
 	if start_x >= window.width || start_y >= window.height do return false
 
 	x := start_x
 	for char in content {
 		if x >= window.width do break
-		index := get_cell_index(window, x, start_y)
+		index := get_cell_index(window^, x, start_y)
 		window.character[index] = char
 		window.dirty[index] = true
 		x += 1
@@ -164,18 +162,18 @@ write :: proc(window: ^cell, start_x: u16, start_y: u16, content: string) -> boo
 	return true
 }
 
-/// Sets the color of one cell. Sets foreground by default.
+/// Sets the Color of one Cell. Sets foreground by default.
 /// Returns false if (x, y) is outside the window.
 set_color :: proc(
-	window: ^cell,
+	window: ^Cell,
 	x: u16,
 	y: u16,
-	new_color: color,
-	color_area: ColorArea = .FG,
+	new_color: Color,
+	color_area: Color_Area = .FG,
 ) -> bool {
 	if x >= window.width || y >= window.height do return false
 
-	index := get_cell_index(window, x, y)
+	index := get_cell_index(window^, x, y)
 	switch color_area {
 	case .BG:
 		window.background[index] = new_color
@@ -186,8 +184,8 @@ set_color :: proc(
 	return true
 }
 
-/// Sets the color of every cell. Sets background by default.
-fill :: proc(window: ^cell, new_color: color, color_area: ColorArea = .BG) {
+/// Sets the Color of every Cell. Sets background by default.
+fill :: proc(window: ^Cell, new_color: Color, color_area: Color_Area = .BG) {
 	colors := window.background[:]
 	if color_area == .FG {
 		colors = window.foreground[:]
@@ -201,7 +199,7 @@ fill :: proc(window: ^cell, new_color: color, color_area: ColorArea = .BG) {
 
 /// Draws a border with the given glyphs. Needs a window of at least 2x2.
 @(private)
-write_border :: proc(window: ^cell, glyphs: Border_Glyphs) {
+write_border :: proc(window: ^Cell, glyphs: Border_Glyphs) {
 	if window.width < 2 || window.height < 2 do return
 
 	left, top := u16(0), u16(0)
@@ -223,28 +221,28 @@ write_border :: proc(window: ^cell, glyphs: Border_Glyphs) {
 }
 
 /// Draws a border around the window and sets has_border.
-draw_border :: proc(window: ^cell) {
+draw_border :: proc(window: ^Cell) {
 	window.has_border = true
 	write_border(window, BORDER_LINE)
 }
 
 /// Erases the border. Does not change has_border.
-clear_border :: proc(window: ^cell) {
+clear_border :: proc(window: ^Cell) {
 	write_border(window, BORDER_CLEAR)
 }
 
 
-/// Returns true if the cell at index is on the window's edge.
+/// Returns true if the Cell at index is on the window's edge.
 @(private)
-is_border_cell ::#force_inline proc(window: ^cell, index: int) -> bool {
+is_border_cell ::#force_inline proc(window: Cell, index: int) -> bool {
 	x, y := window.x[index], window.y[index]
 	return x == 0 || y == 0 || x == window.width - 1 || y == window.height - 1
 }
 
 /// Replaces all text with spaces. Keeps the border if has_border is set.
-clear_text :: proc(window: ^cell) {
+clear_text :: proc(window: ^Cell) {
 	for index in 0 ..< len(window.character) {
-		if window.has_border && is_border_cell(window, index) {
+		if window.has_border && is_border_cell(window^, index) {
 			continue
 		}
 		window.character[index] = ' '
@@ -252,8 +250,8 @@ clear_text :: proc(window: ^cell) {
 	}
 }
 
-/// Resets every foreground to the terminal's foreground color.
-clear_foreground :: proc(window: ^cell) {
+/// Resets every foreground to the terminal's foreground Color.
+clear_foreground :: proc(window: ^Cell) {
 	term_fg := get_term_color(FG_QUERY)
 	for index in 0 ..< len(window.character) {
 		window.foreground[index] = term_fg
@@ -261,8 +259,8 @@ clear_foreground :: proc(window: ^cell) {
 	}
 }
 
-/// Resets every background to a terminal color.
-clear_background :: proc(window: ^cell) {
+/// Resets every background to a terminal Color.
+clear_background :: proc(window: ^Cell) {
 	term_color := get_term_color(FG_QUERY)
 	for index in 0 ..< len(window.character) {
 		window.background[index] = term_color
@@ -271,7 +269,7 @@ clear_background :: proc(window: ^cell) {
 }
 
 /// Clears the background, foreground and text.
-clear_buffer :: proc(window: ^cell) {
+clear_buffer :: proc(window: ^Cell) {
 	clear_background(window)
 	clear_foreground(window)
 	clear_text(window)
@@ -280,7 +278,7 @@ clear_buffer :: proc(window: ^cell) {
 
 /// Resizes and moves a window, then flushes it.
 /// Cells that still fit keep their contents. Height comes before width.
-resize_cells :: proc(window: ^cell, height, width, origin_y, origin_x: u16) {
+resize_cells :: proc(window: ^Cell, height, width, origin_y, origin_x: u16) {
 	if window.has_border {
 		clear_border(window)
 	}
@@ -291,8 +289,8 @@ resize_cells :: proc(window: ^cell, height, width, origin_y, origin_x: u16) {
 
 	// Snapshot the old contents so they can be remapped into the new layout.
 	old_char := make([]rune, old_count, window.alloc)
-	old_fg := make([]color, old_count, window.alloc)
-	old_bg := make([]color, old_count, window.alloc)
+	old_fg := make([]Color, old_count, window.alloc)
+	old_bg := make([]Color, old_count, window.alloc)
 	defer delete(old_char, window.alloc)
 	defer delete(old_fg, window.alloc)
 	defer delete(old_bg, window.alloc)
@@ -350,52 +348,3 @@ resize_cells :: proc(window: ^cell, height, width, origin_y, origin_x: u16) {
 	}
 	flush(window)
 }
-
-
-/// Reads digits from buf starting at *i and advances *i past them.
-@(private)
-parse_digits :: proc(buf: []u8, i: ^int) -> (value: u32) {
-	for i^ < len(buf) && buf[i^] >= '0' && buf[i^] <= '9' {
-		value = value * 10 + u32(buf[i^] - '0')
-		i^ += 1
-	}
-	return
-}
-
-/// Asks the terminal for the cursor position. Row and column are 1 based.
-/// ok is false if there is no reply within one second. Unix only.
-get_cursor_position :: proc() -> (row, col: u16, ok: bool) {
-	orig: posix.termios
-	if posix.tcgetattr(posix.STDIN_FILENO, &orig) != .OK do return
-	defer posix.tcsetattr(posix.STDIN_FILENO, .TCSANOW, &orig)
-
-	raw := orig
-	raw.c_lflag -= {.ICANON, .ECHO}
-	raw.c_cc[.VMIN] = 0
-	raw.c_cc[.VTIME] = 10 // 1 second read timeout
-	if posix.tcsetattr(posix.STDIN_FILENO, .TCSANOW, &raw) != .OK do return
-
-	query := "\x1b[6n"
-	if posix.write(posix.STDOUT_FILENO, raw_data(query), uint(len(query))) < 0 do return
-
-	// Response format: ESC [ <row> ; <col> R
-	buf: [32]u8
-	n := 0
-	for n < len(buf) {
-		if posix.read(posix.STDIN_FILENO, &buf[n], 1) != 1 do return
-		n += 1
-		if buf[n - 1] == 'R' do break
-	}
-
-	resp := buf[:n]
-	if len(resp) < 6 || resp[0] != 0x1b || resp[1] != '[' || resp[n - 1] != 'R' do return
-
-	i := 2
-	r := parse_digits(resp, &i)
-	if i >= n || resp[i] != ';' do return
-	i += 1
-	c := parse_digits(resp, &i)
-
-	return u16(r), u16(c), true
-}
-

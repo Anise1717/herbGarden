@@ -1,6 +1,6 @@
 package sprouts
 import "base:runtime"
-destructor :: proc(p: rawptr)
+Destructor :: proc(p: rawptr)
 
 Component_Info :: struct {
 	id:      typeid,

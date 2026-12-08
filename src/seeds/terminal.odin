@@ -6,14 +6,14 @@ import "core:sys/linux"
 import "core:sys/posix"
 import "core:terminal/ansi"
 
-winsize :: struct {
+Win_Size :: struct {
 	row:    u16,
 	column: u16,
 	xpixel: u16,
 	ypixel: u16,
 }
 origin_state: posix.termios
-ws: winsize
+ws: Win_Size
 
 enable_raw :: proc() -> bool {
 	if posix.tcgetattr(0, &origin_state) != posix.result.OK do return false
@@ -47,7 +47,7 @@ hide_cursor :: proc() {
 show_cursor :: proc() {
 	fmt.print(CURSOR_SHOW)
 }
-size :: proc() -> (bool, winsize) {
+size :: proc() -> (bool, Win_Size) {
 	if linux.ioctl(0, linux.TIOCGWINSZ, uintptr(&ws)) != 0 do return false, {}
 	return true, ws
 }
